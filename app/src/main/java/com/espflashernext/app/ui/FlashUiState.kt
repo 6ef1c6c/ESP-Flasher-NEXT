@@ -32,6 +32,18 @@ data class ChipDetails(
     val baudRate: Int,
 )
 
+data class SerialMonitorState(
+    val visible: Boolean = false,
+    val isOpen: Boolean = false,
+    val isOpening: Boolean = false,
+    val text: String = "",
+    val baudRate: Int = 115_200,
+    val hexSend: Boolean = false,
+    val sendNewline: Boolean = true,
+    val autoScroll: Boolean = true,
+    val error: String? = null,
+)
+
 data class FlashUiState(
     val devices: List<UsbDeviceInfo> = emptyList(),
     val selectedDevice: UsbDeviceInfo? = null,
@@ -46,6 +58,7 @@ data class FlashUiState(
     val logs: List<LogEntry> = emptyList(),
     val error: String? = null,
     val permissionPending: Boolean = false,
+    val monitor: SerialMonitorState = SerialMonitorState(),
 ) {
     val isConnected: Boolean get() = status == ConnectionStatus.CONNECTED
     val canFlash: Boolean get() = isConnected && firmware.isNotEmpty() && !isFlashing

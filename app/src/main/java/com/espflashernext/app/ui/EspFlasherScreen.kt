@@ -59,6 +59,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun EspFlasherScreen(viewModel: FlashViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
+    if (state.monitor.visible) {
+        SerialMonitorScreen(viewModel, state)
+        return
+    }
+
     val view = LocalView.current
     DisposableEffect(state.isFlashing) {
         val window = findActivity(view.context)?.window
@@ -84,6 +89,11 @@ fun EspFlasherScreen(viewModel: FlashViewModel) {
                 title = "ESP Flasher NEXT",
                 subtitle = "ESP32 固件刷写",
                 actions = {
+                    TextButton(
+                        text = "串口",
+                        onClick = { viewModel.openMonitor() },
+                        enabled = !state.isFlashing,
+                    )
                     TextButton(
                         text = "扫描",
                         onClick = { viewModel.refreshDevices() },
