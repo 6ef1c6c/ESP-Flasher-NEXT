@@ -17,6 +17,7 @@ import com.espflashernext.app.esp.EspException
 import com.espflashernext.app.esp.EspFlasher
 import com.espflashernext.app.esp.FlashOptions
 import com.espflashernext.app.esp.FlashProgress
+import com.espflashernext.app.esp.ResetMode
 import com.espflashernext.app.esp.SerialTransport
 import com.espflashernext.app.firmware.FirmwareFile
 import com.espflashernext.app.firmware.FirmwareReader
@@ -175,6 +176,9 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
                 progress = null,
             )
         }
+        if (!_uiState.value.autoReset) {
+            addLog("自动复位已关闭，请确认开发板已手动进入下载模式", LogLevel.WARN)
+        }
         addLog("正在连接 ${info.displayName}（${info.vidPid}）…")
 
         connectJob = viewModelScope.launch(Dispatchers.IO) {
@@ -196,7 +200,13 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
                 transport = opened
                 flasher = newFlasher
 
-                val chip = newFlasher.connect()
+                val chip = newFlasher.connect(
+                    resetMode = if (_uiState.value.autoReset) {
+                        ResetMode.DEFAULT
+                    } else {
+                        ResetMode.NO_RESET
+                    },
+                )
                 if (generation != connectionGeneration) {
                     newFlasher.close()
                     return@launch
@@ -308,6 +318,31 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(verify = enabled) }
     }
 
+    fun setAutoReset(enabled: Boolean) {
+        if (_uiState.value.isFlashing) return
+        _uiState.update { it.copy(autoReset = enabled) }
+    }
+
+    fun selectDevice(info: UsbDeviceInfo) {
+        if (_uiState.value.isFlashing || _uiState.value.permissionPending) return
+        if (_uiState.value.selectedDevice?.id == info.id) return
+        if (_uiState.value.isConnected || _uiState.value.status == ConnectionStatus.CONNECTING) {
+            disconnect()
+        }
+        _uiState.update {
+            it.copy(
+                selectedDevice = info,
+                error = null,
+            )
+        }
+    }
+
+    fun clearFirmware() {
+        if (_uiState.value.isFlashing) return
+        _uiState.update { it.copy(firmware = emptyList()) }
+        addLog("已清空固件列表")
+    }
+
     fun startFlash() {
         val state = _uiState.value
         if (state.isFlashing) return
@@ -402,6 +437,36 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
         if (!_uiState.value.isFlashing) return
         flasher?.cancel()
         addLog("正在取消刷写，请稍候…", LogLevel.WARN)
+    }
+
+    fun rebootDevice() {
+        if (_uiState.value.isFlashing) return
+        val activeFlasher = flasher
+        if (activeFlasher == null || !_uiState.value.isConnected) {
+            _uiState.update { it.copy(error = "请先连接开发板") }
+            return
+        }
+        addLog("正在重启设备…")
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val confirmed = activeFlasher.reboot()
+                if (confirmed) {
+                    addLog("已发送重启命令，设备将运行 Flash 中的固件", LogLevel.SUCCESS)
+                } else {
+                    addLog("重启命令未收到确认，设备可能仍在下载模式", LogLevel.WARN)
+                }
+            } catch (e: Exception) {
+                addLog(friendlyMessage(e), LogLevel.ERROR)
+            } finally {
+                closeConnection()
+                _uiState.update {
+                    it.copy(
+                        status = ConnectionStatus.DISCONNECTED,
+                        chip = null,
+                    )
+                }
+            }
+        }
     }
 
     fun clearLogs() {

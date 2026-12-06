@@ -1,5 +1,9 @@
 package com.espflashernext.app.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -20,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.espflashernext.app.firmware.FirmwareFile
 import com.espflashernext.app.firmware.OffsetParser
+import com.espflashernext.app.usb.UsbDeviceInfo
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -51,6 +58,19 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 fun EspFlasherScreen(viewModel: FlashViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val view = LocalView.current
+    DisposableEffect(state.isFlashing) {
+        val window = findActivity(view.context)?.window
+        if (state.isFlashing) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            if (state.isFlashing) {
+                window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
 
     val firmwarePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments(),
@@ -91,11 +111,18 @@ fun EspFlasherScreen(viewModel: FlashViewModel) {
                     onConnect = viewModel::connect,
                     onRequestPermission = viewModel::requestPermission,
                     onDisconnect = viewModel::disconnect,
+                    onSelectDevice = viewModel::selectDevice,
                 )
             }
 
             state.chip?.let { chip ->
-                item { ChipCard(chip) }
+                item {
+                    ChipCard(
+                        chip = chip,
+                        enabled = !state.isFlashing,
+                        onReboot = viewModel::rebootDevice,
+                    )
+                }
             }
 
             item {
@@ -105,6 +132,7 @@ fun EspFlasherScreen(viewModel: FlashViewModel) {
                     onAdd = { firmwarePicker.launch(arrayOf("*/*")) },
                     onRemove = viewModel::removeFirmware,
                     onOffsetChange = viewModel::updateOffset,
+                    onClear = viewModel::clearFirmware,
                 )
             }
 
@@ -112,9 +140,11 @@ fun EspFlasherScreen(viewModel: FlashViewModel) {
                 OptionsCard(
                     baudRate = state.baudRate,
                     verify = state.verify,
+                    autoReset = state.autoReset,
                     enabled = !state.isFlashing,
                     onBaudRateChange = viewModel::setBaudRate,
                     onVerifyChange = viewModel::setVerify,
+                    onAutoResetChange = viewModel::setAutoReset,
                 )
             }
 
@@ -141,11 +171,13 @@ fun EspFlasherScreen(viewModel: FlashViewModel) {
 private fun DeviceCard(
     state: FlashUiState,
     onRefresh: () -> Unit,
-    onConnect: (com.espflashernext.app.usb.UsbDeviceInfo) -> Unit,
-    onRequestPermission: (com.espflashernext.app.usb.UsbDeviceInfo) -> Unit,
+    onConnect: (UsbDeviceInfo) -> Unit,
+    onRequestPermission: (UsbDeviceInfo) -> Unit,
     onDisconnect: () -> Unit,
+    onSelectDevice: (UsbDeviceInfo) -> Unit,
 ) {
     val device = state.selectedDevice
+    var showDeviceList by remember { mutableStateOf(false) }
     val statusText = when {
         state.permissionPending -> "等待 USB 授权"
         state.status == ConnectionStatus.CONNECTING -> "正在连接…"
@@ -234,11 +266,15 @@ private fun DeviceCard(
                 }
 
                 state.status == ConnectionStatus.CONNECTING -> {
-                    Text(
-                        text = "正在同步芯片，请稍候…",
-                        fontSize = 13.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
+                    Column {
+                        Text(
+                            text = "正在同步芯片，请稍候…",
+                            fontSize = 13.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        TextButton(text = "取消连接", onClick = onDisconnect)
+                    }
                 }
 
                 else -> {
@@ -261,18 +297,62 @@ private fun DeviceCard(
 
             if (state.devices.size > 1) {
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "检测到 ${state.devices.size} 个串口设备，当前使用第一个。",
-                    fontSize = 12.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                TextButton(
+                    text = if (showDeviceList) {
+                        "收起设备列表"
+                    } else {
+                        "切换设备（${state.devices.size}）"
+                    },
+                    onClick = { showDeviceList = !showDeviceList },
                 )
+                if (showDeviceList) {
+                    state.devices.forEach { candidate ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    showDeviceList = false
+                                    onSelectDevice(candidate)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = candidate.displayName,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${candidate.driverName} · ${candidate.vidPid}",
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                            if (candidate.id == state.selectedDevice?.id) {
+                                Text(
+                                    text = "当前",
+                                    fontSize = 11.sp,
+                                    color = MiuixTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ChipCard(chip: ChipDetails) {
+private fun ChipCard(
+    chip: ChipDetails,
+    enabled: Boolean,
+    onReboot: () -> Unit,
+) {
     Card(insideMargin = PaddingValues(16.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -303,6 +383,8 @@ private fun ChipCard(chip: ChipDetails) {
             fontFamily = FontFamily.Monospace,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
+        Spacer(Modifier.height(8.dp))
+        TextButton(text = "重启设备", onClick = onReboot, enabled = enabled)
     }
 }
 
@@ -313,6 +395,7 @@ private fun FirmwareCard(
     onAdd: () -> Unit,
     onRemove: (String) -> Unit,
     onOffsetChange: (String, Long) -> Unit,
+    onClear: () -> Unit,
 ) {
     Card(insideMargin = PaddingValues(16.dp)) {
         Row(
@@ -339,7 +422,7 @@ private fun FirmwareCard(
         if (firmware.isEmpty()) {
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "选择要写入的 .bin 文件。文件名里的 0x10000 会自动识别为偏移。",
+                text = "选择要写入的 .bin 文件，添加后请手动填写刷写偏移。",
                 fontSize = 13.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -358,7 +441,14 @@ private fun FirmwareCard(
                 )
             }
             Spacer(Modifier.height(4.dp))
-            TextButton(text = "继续添加", onClick = onAdd, enabled = enabled)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(text = "继续添加", onClick = onAdd, enabled = enabled)
+                Spacer(Modifier.weight(1f))
+                TextButton(text = "清空", onClick = onClear, enabled = enabled)
+            }
         }
     }
 }
@@ -438,9 +528,11 @@ private fun FirmwareRow(
 private fun OptionsCard(
     baudRate: Int,
     verify: Boolean,
+    autoReset: Boolean,
     enabled: Boolean,
     onBaudRateChange: (Int) -> Unit,
     onVerifyChange: (Boolean) -> Unit,
+    onAutoResetChange: (Boolean) -> Unit,
 ) {
     Card(insideMargin = PaddingValues(16.dp)) {
         Text(
@@ -490,9 +582,38 @@ private fun OptionsCard(
                 enabled = enabled,
             )
         }
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "自动复位",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "连接时通过 DTR/RTS 进入下载模式；关闭后需要手动按住 BOOT 再复位。",
+                    fontSize = 12.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = autoReset,
+                onCheckedChange = onAutoResetChange,
+                enabled = enabled,
+            )
+        }
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "当前使用 ROM 下载模式，未上传 stub。速度受串口稳定性限制，921600 需要质量较好的 USB 转串口。",
+            text = if (autoReset) {
+                "当前使用 ROM 下载模式，未上传 stub。速度受串口稳定性限制，921600 需要质量较好的 USB 转串口。"
+            } else {
+                "自动复位已关闭。连接前请手动进入下载模式：按住 BOOT，点按 RESET，再松开 BOOT。"
+            },
             fontSize = 11.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
@@ -755,4 +876,13 @@ private fun formatBytes(bytes: Long): String {
         bytes >= 1024 -> "%.1f KB".format(bytes / 1024.0)
         else -> "$bytes B"
     }
+}
+
+private fun findActivity(context: Context): Activity? {
+    var current: Context? = context
+    while (current != null) {
+        if (current is Activity) return current
+        current = (current as? ContextWrapper)?.baseContext
+    }
+    return null
 }

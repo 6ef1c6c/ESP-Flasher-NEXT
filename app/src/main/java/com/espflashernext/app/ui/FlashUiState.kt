@@ -40,6 +40,7 @@ data class FlashUiState(
     val firmware: List<FirmwareFile> = emptyList(),
     val baudRate: Int = 460_800,
     val verify: Boolean = true,
+    val autoReset: Boolean = true,
     val isFlashing: Boolean = false,
     val progress: FlashProgress? = null,
     val logs: List<LogEntry> = emptyList(),
