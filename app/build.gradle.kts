@@ -7,6 +7,11 @@ plugins {
     alias(libs.plugins.jetbrains.compose)
 }
 
+val appVersionName = providers.gradleProperty("versionName").orNull ?: "0.1.0"
+val appVersionCode = providers.gradleProperty("versionCode").orNull?.let { value ->
+    value.toIntOrNull() ?: error("versionCode must be a 32-bit integer: $value")
+} ?: 1
+
 android {
     namespace = "com.espflashernext.app"
     compileSdk = 36
@@ -15,8 +20,8 @@ android {
         applicationId = "com.espflashernext.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
 
     buildTypes {
