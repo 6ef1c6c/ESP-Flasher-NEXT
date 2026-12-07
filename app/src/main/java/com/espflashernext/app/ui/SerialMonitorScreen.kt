@@ -1,6 +1,7 @@
 package com.espflashernext.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -289,7 +290,7 @@ private fun MonitorSwitchRow(
 @Composable
 private fun MonitorOutputCard(
     monitor: SerialMonitorState,
-    scrollState: androidx.compose.foundation.ScrollState,
+    scrollState: ScrollState,
 ) {
     Card(insideMargin = PaddingValues(16.dp)) {
         Row(

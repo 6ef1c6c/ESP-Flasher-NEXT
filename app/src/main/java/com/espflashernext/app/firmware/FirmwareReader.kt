@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import com.espflashernext.app.esp.FlashImage
 import java.io.IOException
 import java.util.Locale
+import java.util.UUID
 
 data class FirmwareFile(
     val id: String,
@@ -23,7 +24,7 @@ data class FirmwareFile(
 }
 
 object OffsetParser {
-    /** Parses a user-entered hexadecimal offset. Returns null for malformed input. */
+    /** Parses a user-entered hexadecimal offset. */
     fun parse(text: String): Long? {
         val value = text.trim()
             .removePrefix("0x")
@@ -36,9 +37,15 @@ object OffsetParser {
     fun format(offset: Long): String = "0x%X".format(Locale.US, offset)
 }
 
+fun formatByteSize(bytes: Long): String = when {
+    bytes >= 1024 * 1024 -> "%.2f MB".format(bytes / 1024.0 / 1024.0)
+    bytes >= 1024 -> "%.1f KB".format(bytes / 1024.0)
+    else -> "$bytes B"
+}
+
 class FirmwareReader(private val contentResolver: ContentResolver) {
     companion object {
-        const val MAX_FIRMWARE_BYTES = 32 * 1024 * 1024
+        private const val MAX_FIRMWARE_BYTES = 32 * 1024 * 1024
     }
 
     fun read(uri: Uri): FirmwareFile {
@@ -56,7 +63,7 @@ class FirmwareReader(private val contentResolver: ContentResolver) {
         }
 
         return FirmwareFile(
-            id = java.util.UUID.randomUUID().toString(),
+            id = UUID.randomUUID().toString(),
             name = name,
             data = data,
             offset = 0L,

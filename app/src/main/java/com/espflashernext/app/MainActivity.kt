@@ -20,10 +20,9 @@ import com.espflashernext.app.usb.UsbActions
 
 class MainActivity : ComponentActivity() {
     private lateinit var viewModel: FlashViewModel
-    private var receiverRegistered = false
 
     private val usbReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
+        override fun onReceive(_context: Context?, intent: Intent?) {
             val safeIntent = intent ?: return
             val action = safeIntent.action ?: return
             when (action) {
@@ -56,7 +55,6 @@ class MainActivity : ComponentActivity() {
             filter,
             ContextCompat.RECEIVER_EXPORTED,
         )
-        receiverRegistered = true
 
         setContent {
             EspFlasherTheme {
@@ -66,10 +64,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (receiverRegistered) {
-            runCatching { unregisterReceiver(usbReceiver) }
-            receiverRegistered = false
-        }
+        runCatching { unregisterReceiver(usbReceiver) }
         super.onDestroy()
     }
 

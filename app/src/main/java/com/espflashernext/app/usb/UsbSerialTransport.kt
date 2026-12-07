@@ -8,20 +8,13 @@ import com.hoho.android.usbserial.driver.UsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialProber
 import java.io.IOException
 
-/**
- * USB host serial transport backed by usb-serial-for-android.
- *
- * Supported bridges include CDC-ACM (including the ESP32-S3/C3/C6 native USB peripheral), CH34x,
- * CP210x, FTDI and PL2303. No root access is required: Android grants the app a file descriptor
- * through UsbManager.
- */
+/** USB host serial transport backed by usb-serial-for-android. */
 class UsbSerialTransport private constructor(
     private val device: UsbDevice,
     private val port: UsbSerialPort,
     private val connection: UsbDeviceConnection,
     initialBaudRate: Int,
 ) : SerialTransport {
-
     companion object {
         private const val WRITE_TIMEOUT_MS = 5_000
         private const val ESPRESSIF_VID = 0x303A
@@ -71,7 +64,6 @@ class UsbSerialTransport private constructor(
         private set
 
     override val usbVendorId: Int? get() = device.vendorId
-    override val usbProductId: Int? get() = device.productId
     override val isUsbJtag: Boolean
         get() = device.vendorId == ESPRESSIF_VID && device.productId == USB_JTAG_SERIAL_PID
 

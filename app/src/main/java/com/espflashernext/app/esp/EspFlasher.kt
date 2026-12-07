@@ -3,11 +3,7 @@ package com.espflashernext.app.esp
 import java.util.Locale
 
 /**
- * ESP ROM bootloader client, based on Espressif's public esptool serial protocol.
- *
- * The implementation intentionally uses the ROM loader only. The ROM supports writing, erasing and
- * (on the ESP32 family) MD5 verification, so the first version does not need to upload the flasher
- * stub to RAM. A stub can be added later for compressed writes and faster block transfers.
+ * ESP ROM bootloader client using the ROM loader only (no flasher stub).
  */
 class EspFlasher(
     private val transport: SerialTransport,
@@ -17,15 +13,10 @@ class EspFlasher(
         const val ESP_FLASH_BEGIN = 0x02
         const val ESP_FLASH_DATA = 0x03
         const val ESP_FLASH_END = 0x04
-        const val ESP_MEM_BEGIN = 0x05
-        const val ESP_MEM_END = 0x06
-        const val ESP_MEM_DATA = 0x07
         const val ESP_SYNC = 0x08
-        const val ESP_WRITE_REG = 0x09
         const val ESP_READ_REG = 0x0A
         const val ESP_SPI_SET_PARAMS = 0x0B
         const val ESP_SPI_ATTACH = 0x0D
-        const val ESP_READ_FLASH_SLOW = 0x0E
         const val ESP_CHANGE_BAUDRATE = 0x0F
         const val ESP_SPI_FLASH_MD5 = 0x13
         const val ESP_GET_SECURITY_INFO = 0x14
@@ -54,18 +45,12 @@ class EspFlasher(
     var chip: EspChip? = null
         private set
 
-    val baudRate: Int get() = transport.baudRate
-
     fun cancel() {
         cancelled = true
     }
 
     fun close() {
-        try {
-            transport.close()
-        } catch (_: Exception) {
-            // Closing is best effort.
-        }
+        runCatching { transport.close() }
     }
 
     fun connect(resetMode: ResetMode = ResetMode.DEFAULT, attempts: Int = 7): EspChip {
@@ -159,8 +144,6 @@ class EspFlasher(
         logger("刷写完成")
     }
 
-    // ------------------------------------------------------------------ chip detection
-
     private fun detectChip(): EspChip {
         val securityId = readSecurityChipId()
         if (securityId != null) {
@@ -211,10 +194,8 @@ class EspFlasher(
         }
     }
 
-    // ------------------------------------------------------------------ flash operations
-
     private fun configureFlash(target: EspChip, images: List<FlashImage>) {
-        if (target.name == EspChip.ESP8266.name) {
+        if (target == EspChip.ESP8266) {
             // ESP8266's ROM uses FLASH_BEGIN(0, 0) as the "attach flash" operation.
             flashBegin(0, 0, 0, FLASH_WRITE_SIZE_ROM)
             return
@@ -432,8 +413,6 @@ class EspFlasher(
             throw EspException("无法切换到 $newBaudRate 波特率，请改选 115200 后重试", e)
         }
     }
-
-    // ------------------------------------------------------------------ low level
 
     private class Response(val value: Long, val data: ByteArray)
 

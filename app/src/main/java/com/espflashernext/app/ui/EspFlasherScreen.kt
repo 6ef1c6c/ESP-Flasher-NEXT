@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.espflashernext.app.firmware.FirmwareFile
 import com.espflashernext.app.firmware.OffsetParser
+import com.espflashernext.app.firmware.formatByteSize
 import com.espflashernext.app.usb.UsbDeviceInfo
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
@@ -192,7 +193,6 @@ private fun DeviceCard(
         state.permissionPending -> "等待 USB 授权"
         state.status == ConnectionStatus.CONNECTING -> "正在连接…"
         state.status == ConnectionStatus.CONNECTED -> "已连接"
-        state.status == ConnectionStatus.ERROR -> "连接异常"
         else -> "未连接"
     }
     val statusColors = statusPalette(state.status, state.permissionPending)
@@ -420,7 +420,7 @@ private fun FirmwareCard(
                 )
                 if (firmware.isNotEmpty()) {
                     Text(
-                        text = "${firmware.size} 个文件 · ${formatBytes(firmware.sumOf { it.size.toLong() })}",
+                        text = "${firmware.size} 个文件 · ${formatByteSize(firmware.sumOf { it.size.toLong() })}",
                         fontSize = 12.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -488,7 +488,7 @@ private fun FirmwareRow(
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = formatBytes(file.size.toLong()),
+                text = formatByteSize(file.size.toLong()),
                 fontSize = 12.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -506,9 +506,7 @@ private fun FirmwareRow(
             BasicTextField(
                 value = offsetText,
                 onValueChange = { newText ->
-                    if (enabled && newText.length <= 10 &&
-                        newText.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' || it == 'x' || it == 'X' || it == '_' }
-                    ) {
+                    if (enabled && newText.isHexOffsetInput()) {
                         offsetText = newText
                         OffsetParser.parse(newText)?.let(onOffsetChange)
                     }
@@ -861,9 +859,6 @@ private fun statusPalette(
         status == ConnectionStatus.CONNECTING -> MiuixTheme.colorScheme.secondaryContainer to
             MiuixTheme.colorScheme.onSecondaryContainer
 
-        status == ConnectionStatus.ERROR -> MiuixTheme.colorScheme.errorContainer to
-            MiuixTheme.colorScheme.onErrorContainer
-
         else -> MiuixTheme.colorScheme.surfaceVariant to
             MiuixTheme.colorScheme.onSurfaceVariantSummary
     }
@@ -880,13 +875,10 @@ private fun SectionDivider() {
     )
 }
 
-private fun formatBytes(bytes: Long): String {
-    return when {
-        bytes >= 1024 * 1024 -> "%.2f MB".format(bytes / 1024.0 / 1024.0)
-        bytes >= 1024 -> "%.1f KB".format(bytes / 1024.0)
-        else -> "$bytes B"
+private fun String.isHexOffsetInput(): Boolean =
+    length <= 10 && all {
+        it.isDigit() || it.lowercaseChar() in 'a'..'f' || it == 'x' || it == 'X' || it == '_'
     }
-}
 
 private fun findActivity(context: Context): Activity? {
     var current: Context? = context

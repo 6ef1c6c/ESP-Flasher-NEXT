@@ -32,13 +32,7 @@ object Slip {
     }
 }
 
-/**
- * Reads SLIP packets from a [SerialTransport].
- *
- * Bytes before the first 0xC0 are ignored intentionally: after reset the ROM prints a boot log on
- * the same UART, and USB bridges can deliver stale bytes. A packet is complete when the trailing
- * 0xC0 is received.
- */
+/** Reads SLIP packets, ignoring bytes before the first frame delimiter. */
 class SlipReader(private val transport: SerialTransport) {
     private val buffer = ByteArray(16 * 1024)
     private var position = 0
@@ -96,7 +90,6 @@ class SlipReader(private val transport: SerialTransport) {
                 Slip.ESC -> escaped = true
                 Slip.END -> {
                     val packet = partial.toByteArray()
-                    // An empty frame is line noise, not a command response.
                     if (packet.isNotEmpty()) return packet
                     partial = ByteArrayOutputStream()
                 }

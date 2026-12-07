@@ -1,9 +1,6 @@
 package com.espflashernext.app.esp
 
-/**
- * A blocking serial transport. The Android implementation wraps a USB serial port; unit tests can
- * provide a fake implementation.
- */
+/** Blocking serial transport used by the ESP protocol. */
 interface SerialTransport {
     val baudRate: Int
     fun setBaudRate(baudRate: Int)
@@ -16,7 +13,6 @@ interface SerialTransport {
     fun setRts(value: Boolean)
 
     val usbVendorId: Int?
-    val usbProductId: Int?
     val isUsbJtag: Boolean
 
     fun close()

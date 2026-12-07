@@ -21,6 +21,8 @@ import com.espflashernext.app.esp.ResetMode
 import com.espflashernext.app.esp.SerialTransport
 import com.espflashernext.app.firmware.FirmwareFile
 import com.espflashernext.app.firmware.FirmwareReader
+import com.espflashernext.app.firmware.OffsetParser
+import com.espflashernext.app.firmware.formatByteSize
 import com.espflashernext.app.usb.UsbActions
 import com.espflashernext.app.usb.UsbDeviceInfo
 import com.espflashernext.app.usb.UsbDeviceRepository
@@ -43,6 +45,7 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
         private const val MAX_MONITOR_CHARS = 20_000
         private const val INITIAL_BAUD_RATE = 115_200
         private const val MONITOR_READ_TIMEOUT_MS = 100
+        private val HEX_SEPARATORS = Regex("[\\s,;:]")
     }
 
     private enum class PermissionPurpose {
@@ -92,17 +95,12 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
         val selected = previousDeviceId?.let { id ->
             devices.firstOrNull { it.id == id }
         } ?: devices.firstOrNull()
+        val deviceLost = previousDeviceId != null && devices.none { it.id == previousDeviceId }
 
-        if (state.isConnected &&
-            previousDeviceId != null &&
-            devices.none { it.id == previousDeviceId }
-        ) {
+        if (deviceLost && state.isConnected) {
             handleDeviceLost()
         }
-        if ((state.monitor.isOpen || state.monitor.isOpening) &&
-            previousDeviceId != null &&
-            devices.none { it.id == previousDeviceId }
-        ) {
+        if (deviceLost && (state.monitor.isOpen || state.monitor.isOpening)) {
             stopMonitor(keepVisible = true, error = "USB 设备已断开")
         }
 
@@ -327,7 +325,8 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
                     val file = firmwareReader.read(uri)
                     added += file
                     addLog(
-                        "已添加 ${file.name}（${formatSize(file.size.toLong())}，偏移 ${com.espflashernext.app.firmware.OffsetParser.format(file.offset)}）",
+                        "已添加 ${file.name}（${formatByteSize(file.size.toLong())}，" +
+                            "偏移 ${OffsetParser.format(file.offset)}）",
                         LogLevel.SUCCESS,
                     )
                 } catch (e: Exception) {
@@ -394,8 +393,6 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(firmware = emptyList()) }
         addLog("已清空固件列表")
     }
-
-    // ------------------------------------------------------------------ serial monitor
 
     fun openMonitor() {
         if (_uiState.value.isFlashing) {
@@ -634,7 +631,7 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
             .removePrefix("0x")
             .removePrefix("0X")
             .replace("_", "")
-            .replace(Regex("[\\s,;:]"), "")
+            .replace(HEX_SEPARATORS, "")
         if (cleaned.isEmpty()) return ByteArray(0)
         if (cleaned.length % 2 != 0) {
             throw IllegalArgumentException("HEX 字符数量必须为偶数")
@@ -676,7 +673,8 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         addLog(
-            "开始刷写 ${images.size} 个文件，共 ${formatSize(total)}，波特率 ${state.baudRate}，校验=${if (state.verify) "开启" else "关闭"}",
+            "开始刷写 ${images.size} 个文件，共 ${formatByteSize(total)}，" +
+                "波特率 ${state.baudRate}，校验=${if (state.verify) "开启" else "关闭"}",
         )
 
         flashJob = viewModelScope.launch(Dispatchers.IO) {
@@ -858,14 +856,6 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         return null
-    }
-
-    private fun formatSize(bytes: Long): String {
-        return when {
-            bytes >= 1024 * 1024 -> "%.2f MB".format(bytes / 1024.0 / 1024.0)
-            bytes >= 1024 -> "%.1f KB".format(bytes / 1024.0)
-            else -> "$bytes B"
-        }
     }
 
     override fun onCleared() {
