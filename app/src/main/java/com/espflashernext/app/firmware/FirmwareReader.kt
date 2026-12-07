@@ -23,13 +23,6 @@ data class FirmwareFile(
 }
 
 object OffsetParser {
-    private val offsetInName = Regex("(?i)0x([0-9a-f]{1,8})")
-
-    fun fromFilename(name: String): Long {
-        val match = offsetInName.find(name) ?: return 0L
-        return match.groupValues[1].toLongOrNull(16) ?: 0L
-    }
-
     /** Parses a user-entered hexadecimal offset. Returns null for malformed input. */
     fun parse(text: String): Long? {
         val value = text.trim()
@@ -66,7 +59,7 @@ class FirmwareReader(private val contentResolver: ContentResolver) {
             id = java.util.UUID.randomUUID().toString(),
             name = name,
             data = data,
-            offset = OffsetParser.fromFilename(name),
+            offset = 0L,
         )
     }
 

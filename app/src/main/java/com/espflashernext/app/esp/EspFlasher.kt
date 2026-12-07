@@ -389,18 +389,20 @@ class EspFlasher(
         return String(response.data, Charsets.US_ASCII).trim().lowercase(Locale.US)
     }
 
-    private fun reboot() {
-        try {
+    fun reboot(): Boolean {
+        return try {
             flashBegin(0, 0, 0, FLASH_WRITE_SIZE_ROM)
             command(
                 op = ESP_FLASH_END,
                 data = le32(0),
                 timeoutMs = 2_000,
             )
+            true
         } catch (e: EspCancelledException) {
             throw e
         } catch (e: Exception) {
             logger("设备重启命令未确认：${e.message ?: e.javaClass.simpleName}")
+            false
         }
     }
 

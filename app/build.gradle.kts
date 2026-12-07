@@ -67,6 +67,4 @@ dependencies {
     implementation(libs.miuix.ui.android)
 
     debugImplementation(compose.uiTooling)
-
-    testImplementation(libs.junit)
 }

@@ -17,6 +17,7 @@ import com.espflashernext.app.esp.EspException
 import com.espflashernext.app.esp.EspFlasher
 import com.espflashernext.app.esp.FlashOptions
 import com.espflashernext.app.esp.FlashProgress
+import com.espflashernext.app.esp.ResetMode
 import com.espflashernext.app.esp.SerialTransport
 import com.espflashernext.app.firmware.FirmwareFile
 import com.espflashernext.app.firmware.FirmwareReader
@@ -27,17 +28,26 @@ import com.espflashernext.app.usb.UsbSerialTransport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.IOException
 
 class FlashViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
         private const val MAX_LOG_LINES = 200
+        private const val MAX_MONITOR_CHARS = 20_000
         private const val INITIAL_BAUD_RATE = 115_200
+        private const val MONITOR_READ_TIMEOUT_MS = 100
+    }
+
+    private enum class PermissionPurpose {
+        CONNECT,
+        MONITOR,
     }
 
     private val app = application
@@ -55,6 +65,16 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
     private var connectJob: Job? = null
     private var flashJob: Job? = null
     private var pendingDeviceId: Int? = null
+    private var pendingPermissionPurpose = PermissionPurpose.CONNECT
+
+    @Volatile
+    private var monitorTransport: UsbSerialTransport? = null
+
+    @Volatile
+    private var monitorJob: Job? = null
+
+    @Volatile
+    private var monitorGeneration = 0
 
     @Volatile
     private var connectionGeneration = 0
@@ -79,6 +99,12 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
         ) {
             handleDeviceLost()
         }
+        if ((state.monitor.isOpen || state.monitor.isOpening) &&
+            previousDeviceId != null &&
+            devices.none { it.id == previousDeviceId }
+        ) {
+            stopMonitor(keepVisible = true, error = "USB 设备已断开")
+        }
 
         _uiState.update {
             it.copy(
@@ -89,12 +115,20 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun requestPermission(device: UsbDeviceInfo) {
+        requestPermission(device, PermissionPurpose.CONNECT)
+    }
+
+    private fun requestPermission(device: UsbDeviceInfo, purpose: PermissionPurpose) {
         if (usbManager.hasPermission(device.device)) {
-            connect(device)
+            when (purpose) {
+                PermissionPurpose.CONNECT -> connect(device)
+                PermissionPurpose.MONITOR -> startMonitor()
+            }
             return
         }
 
         pendingDeviceId = device.id
+        pendingPermissionPurpose = purpose
         val intent = Intent(UsbActions.ACTION_USB_PERMISSION).setPackage(app.packageName)
         var flags = PendingIntent.FLAG_UPDATE_CURRENT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -106,8 +140,12 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
             usbManager.requestPermission(device.device, pendingIntent)
         } catch (e: Exception) {
             pendingDeviceId = null
+            pendingPermissionPurpose = PermissionPurpose.CONNECT
             addLog("请求 USB 权限失败：${e.message}", LogLevel.ERROR)
             _uiState.update { it.copy(permissionPending = false, error = "请求 USB 权限失败") }
+            if (purpose == PermissionPurpose.MONITOR) {
+                updateMonitor { it.copy(error = "请求 USB 权限失败") }
+            }
             return
         }
         _uiState.update {
@@ -122,11 +160,16 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onUsbPermissionResult(device: UsbDevice?, granted: Boolean) {
         val expectedDeviceId = pendingDeviceId
+        val purpose = pendingPermissionPurpose
         pendingDeviceId = null
+        pendingPermissionPurpose = PermissionPurpose.CONNECT
         _uiState.update { it.copy(permissionPending = false) }
 
         if (device == null) {
             addLog("USB 权限回调没有设备信息", LogLevel.ERROR)
+            if (purpose == PermissionPurpose.MONITOR) {
+                updateMonitor { it.copy(error = "USB 权限回调没有设备信息") }
+            }
             return
         }
         if (expectedDeviceId != null && expectedDeviceId != device.deviceId) {
@@ -139,16 +182,26 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(error = "USB 权限被拒绝")
             }
+            if (purpose == PermissionPurpose.MONITOR) {
+                updateMonitor { it.copy(error = "USB 权限被拒绝") }
+            }
             return
         }
 
         refreshDevices()
         val info = UsbDeviceRepository.list(usbManager)
             .firstOrNull { it.id == device.deviceId }
-        if (info != null) {
-            connect(info)
-        } else {
+        if (info == null) {
             addLog("USB 设备已不可用，请重新连接", LogLevel.WARN)
+            return
+        }
+        when (purpose) {
+            PermissionPurpose.CONNECT -> connect(info)
+            PermissionPurpose.MONITOR -> {
+                if (_uiState.value.monitor.visible) {
+                    startMonitor()
+                }
+            }
         }
     }
 
@@ -175,6 +228,9 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
                 progress = null,
             )
         }
+        if (!_uiState.value.autoReset) {
+            addLog("自动复位已关闭，请确认开发板已手动进入下载模式", LogLevel.WARN)
+        }
         addLog("正在连接 ${info.displayName}（${info.vidPid}）…")
 
         connectJob = viewModelScope.launch(Dispatchers.IO) {
@@ -196,7 +252,13 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
                 transport = opened
                 flasher = newFlasher
 
-                val chip = newFlasher.connect()
+                val chip = newFlasher.connect(
+                    resetMode = if (_uiState.value.autoReset) {
+                        ResetMode.DEFAULT
+                    } else {
+                        ResetMode.NO_RESET
+                    },
+                )
                 if (generation != connectionGeneration) {
                     newFlasher.close()
                     return@launch
@@ -308,6 +370,283 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(verify = enabled) }
     }
 
+    fun setAutoReset(enabled: Boolean) {
+        if (_uiState.value.isFlashing) return
+        _uiState.update { it.copy(autoReset = enabled) }
+    }
+
+    fun selectDevice(info: UsbDeviceInfo) {
+        if (_uiState.value.isFlashing || _uiState.value.permissionPending) return
+        if (_uiState.value.selectedDevice?.id == info.id) return
+        if (_uiState.value.isConnected || _uiState.value.status == ConnectionStatus.CONNECTING) {
+            disconnect()
+        }
+        _uiState.update {
+            it.copy(
+                selectedDevice = info,
+                error = null,
+            )
+        }
+    }
+
+    fun clearFirmware() {
+        if (_uiState.value.isFlashing) return
+        _uiState.update { it.copy(firmware = emptyList()) }
+        addLog("已清空固件列表")
+    }
+
+    // ------------------------------------------------------------------ serial monitor
+
+    fun openMonitor() {
+        if (_uiState.value.isFlashing) {
+            addLog("刷写进行中，暂时不能打开串口助手", LogLevel.WARN)
+            return
+        }
+        if (_uiState.value.permissionPending) {
+            addLog("正在等待 USB 授权，请稍后再打开串口助手", LogLevel.WARN)
+            return
+        }
+        updateMonitor { it.copy(visible = true, error = null) }
+    }
+
+    fun closeMonitor() {
+        stopMonitor(keepVisible = false)
+    }
+
+    fun stopMonitorPort() {
+        stopMonitor(keepVisible = true)
+    }
+
+    fun startMonitor() {
+        val state = _uiState.value
+        if (!state.monitor.visible) return
+        if (state.monitor.isOpen || state.monitor.isOpening) return
+        if (state.isFlashing) {
+            updateMonitor { it.copy(error = "刷写进行中，不能打开串口助手") }
+            return
+        }
+
+        val info = state.selectedDevice
+        if (info == null) {
+            updateMonitor { it.copy(error = "请先在主页选择 USB 设备") }
+            return
+        }
+        if (!usbManager.hasPermission(info.device)) {
+            requestPermission(info, PermissionPurpose.MONITOR)
+            return
+        }
+
+        if (flasher != null || transport != null) {
+            addLog("正在关闭刷写连接，切换到串口助手…")
+            disconnect()
+        }
+
+        val baudRate = state.monitor.baudRate
+        val generation = ++monitorGeneration
+        updateMonitor { it.copy(isOpening = true, error = null) }
+
+        monitorJob = viewModelScope.launch(Dispatchers.IO) {
+            var opened: UsbSerialTransport? = null
+            try {
+                val port = UsbSerialTransport.open(
+                    usbManager = usbManager,
+                    device = info.device,
+                    baudRate = baudRate,
+                )
+                opened = port
+                if (generation != monitorGeneration || !isActive || !_uiState.value.monitor.visible) {
+                    port.close()
+                    return@launch
+                }
+
+                monitorTransport = port
+                updateMonitor {
+                    it.copy(
+                        isOpen = true,
+                        isOpening = false,
+                        error = null,
+                    )
+                }
+                addLog("串口助手已打开：${info.displayName} @ $baudRate", LogLevel.SUCCESS)
+
+                val buffer = ByteArray(4096)
+                while (isActive && generation == monitorGeneration) {
+                    val count = port.read(buffer, MONITOR_READ_TIMEOUT_MS)
+                    if (count > 0) {
+                        appendMonitorText(String(buffer, 0, count, Charsets.UTF_8))
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation == monitorGeneration && _uiState.value.monitor.visible) {
+                    val message = "串口错误：${e.message ?: e.javaClass.simpleName}"
+                    addLog(message, LogLevel.ERROR)
+                    updateMonitor { it.copy(error = message) }
+                }
+            } finally {
+                if (monitorTransport === opened) {
+                    monitorTransport = null
+                }
+                opened?.close()
+                if (generation == monitorGeneration) {
+                    updateMonitor {
+                        it.copy(
+                            isOpen = false,
+                            isOpening = false,
+                        )
+                    }
+                    monitorJob = null
+                }
+            }
+        }
+    }
+
+    fun setMonitorBaudRate(baudRate: Int) {
+        if (baudRate == _uiState.value.monitor.baudRate) return
+        updateMonitor { it.copy(baudRate = baudRate) }
+        val currentTransport = monitorTransport ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                currentTransport.setBaudRate(baudRate)
+                addLog("串口助手波特率切换为 $baudRate", LogLevel.SUCCESS)
+                updateMonitor { it.copy(error = null) }
+            } catch (e: Exception) {
+                val message = "切换串口波特率失败：${e.message}"
+                addLog(message, LogLevel.ERROR)
+                updateMonitor { it.copy(error = message) }
+            }
+        }
+    }
+
+    fun resetMonitorDevice() {
+        val currentTransport = monitorTransport ?: return
+        addLog("正在复位设备…")
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                currentTransport.setDtr(false)
+                currentTransport.setRts(true)
+                delay(100)
+                currentTransport.setRts(false)
+                delay(100)
+                addLog("已发送复位脉冲", LogLevel.SUCCESS)
+            } catch (e: Exception) {
+                val message = "复位设备失败：${e.message}"
+                addLog(message, LogLevel.ERROR)
+                updateMonitor { it.copy(error = message) }
+            }
+        }
+    }
+
+    fun setMonitorHexSend(enabled: Boolean) {
+        updateMonitor { it.copy(hexSend = enabled) }
+    }
+
+    fun setMonitorSendNewline(enabled: Boolean) {
+        updateMonitor { it.copy(sendNewline = enabled) }
+    }
+
+    fun setMonitorAutoScroll(enabled: Boolean) {
+        updateMonitor { it.copy(autoScroll = enabled) }
+    }
+
+    fun clearMonitorText() {
+        updateMonitor { it.copy(text = "") }
+    }
+
+    fun sendMonitorText(input: String) {
+        val monitor = _uiState.value.monitor
+        if (!monitor.isOpen) {
+            updateMonitor { it.copy(error = "请先打开串口") }
+            return
+        }
+        val currentTransport = monitorTransport
+        if (currentTransport == null) {
+            updateMonitor { it.copy(error = "串口尚未打开") }
+            return
+        }
+
+        val data = try {
+            val payload = if (monitor.hexSend) {
+                parseHexBytes(input)
+            } else {
+                input.toByteArray(Charsets.UTF_8)
+            }
+            if (monitor.sendNewline) payload + byteArrayOf(0x0D, 0x0A) else payload
+        } catch (e: IllegalArgumentException) {
+            updateMonitor { it.copy(error = e.message ?: "发送内容格式错误") }
+            return
+        }
+        if (data.isEmpty()) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                currentTransport.write(data)
+                val echo = if (monitor.hexSend) {
+                    data.joinToString(separator = " ") { "%02X".format(it.toInt() and 0xFF) }
+                } else {
+                    input
+                }
+                appendMonitorText("> $echo\n")
+                updateMonitor { it.copy(error = null) }
+            } catch (e: Exception) {
+                val message = "串口发送失败：${e.message}"
+                addLog(message, LogLevel.ERROR)
+                updateMonitor { it.copy(error = message) }
+            }
+        }
+    }
+
+    private fun updateMonitor(transform: (SerialMonitorState) -> SerialMonitorState) {
+        _uiState.update { state ->
+            state.copy(monitor = transform(state.monitor))
+        }
+    }
+
+    private fun appendMonitorText(text: String) {
+        if (text.isEmpty()) return
+        _uiState.update { state ->
+            val combined = (state.monitor.text + text).takeLast(MAX_MONITOR_CHARS)
+            state.copy(monitor = state.monitor.copy(text = combined))
+        }
+    }
+
+    private fun stopMonitor(keepVisible: Boolean, error: String? = null) {
+        monitorGeneration++
+        monitorJob?.cancel()
+        monitorJob = null
+        monitorTransport?.close()
+        monitorTransport = null
+        _uiState.update { state ->
+            state.copy(
+                monitor = state.monitor.copy(
+                    visible = keepVisible,
+                    isOpen = false,
+                    isOpening = false,
+                    error = if (keepVisible) error ?: state.monitor.error else null,
+                ),
+            )
+        }
+    }
+
+    private fun parseHexBytes(input: String): ByteArray {
+        val cleaned = input.trim()
+            .removePrefix("0x")
+            .removePrefix("0X")
+            .replace("_", "")
+            .replace(Regex("[\\s,;:]"), "")
+        if (cleaned.isEmpty()) return ByteArray(0)
+        if (cleaned.length % 2 != 0) {
+            throw IllegalArgumentException("HEX 字符数量必须为偶数")
+        }
+        if (cleaned.any { it !in '0'..'9' && it.lowercaseChar() !in 'a'..'f' }) {
+            throw IllegalArgumentException("HEX 中包含非法字符")
+        }
+        return ByteArray(cleaned.length / 2) { index ->
+            cleaned.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+        }
+    }
+
     fun startFlash() {
         val state = _uiState.value
         if (state.isFlashing) return
@@ -402,6 +741,36 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
         if (!_uiState.value.isFlashing) return
         flasher?.cancel()
         addLog("正在取消刷写，请稍候…", LogLevel.WARN)
+    }
+
+    fun rebootDevice() {
+        if (_uiState.value.isFlashing) return
+        val activeFlasher = flasher
+        if (activeFlasher == null || !_uiState.value.isConnected) {
+            _uiState.update { it.copy(error = "请先连接开发板") }
+            return
+        }
+        addLog("正在重启设备…")
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val confirmed = activeFlasher.reboot()
+                if (confirmed) {
+                    addLog("已发送重启命令，设备将运行 Flash 中的固件", LogLevel.SUCCESS)
+                } else {
+                    addLog("重启命令未收到确认，设备可能仍在下载模式", LogLevel.WARN)
+                }
+            } catch (e: Exception) {
+                addLog(friendlyMessage(e), LogLevel.ERROR)
+            } finally {
+                closeConnection()
+                _uiState.update {
+                    it.copy(
+                        status = ConnectionStatus.DISCONNECTED,
+                        chip = null,
+                    )
+                }
+            }
+        }
     }
 
     fun clearLogs() {
@@ -505,6 +874,7 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
         flasher?.cancel()
         flashJob?.cancel()
         closeConnection()
+        stopMonitor(keepVisible = false)
         super.onCleared()
     }
 }
