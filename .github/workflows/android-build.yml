@@ -55,14 +55,13 @@ jobs:
       - name: Install Android SDK packages
         run: |
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          sdkmanager --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
 
       - name: Build
         env:
           BUILD_TYPE: ${{ inputs.build_type }}
           VERSION_NAME: ${{ inputs.version_name }}
           VERSION_CODE: ${{ inputs.version_code }}
-          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8"
         run: |
           if [[ -z "$VERSION_CODE" ]]; then
             VERSION_CODE="${{ github.run_number }}"
@@ -85,7 +84,8 @@ jobs:
           if [[ -n "$VERSION_CODE" ]]; then PROPS+=("-PversionCode=$VERSION_CODE"); fi
 
           chmod +x gradlew
-          ./gradlew "${TASKS[@]}" "${PROPS[@]}" --stacktrace --no-daemon
+          set -o pipefail
+          ./gradlew "${TASKS[@]}" "${PROPS[@]}" --stacktrace --no-daemon 2>&1 | tee build.log
 
       - name: Collect APKs
         run: |
@@ -124,12 +124,24 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Show build failure
+        if: failure()
+        run: |
+          {
+            echo "## Build failure"
+            echo
+            echo '```text'
+            grep -E -m 80 '^(FAILURE:|\* What went wrong:|e: |Caused by:|> Task .*FAILED)' build.log || tail -120 build.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload build reports on failure
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: build-reports-${{ github.run_number }}
           path: |
+            build.log
             app/build/reports/
             build/reports/
           if-no-files-found: ignore

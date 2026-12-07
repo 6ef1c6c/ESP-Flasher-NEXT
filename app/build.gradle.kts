@@ -2,9 +2,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.jetbrains.compose)
 }
 
 val appVersionName = providers.gradleProperty("versionName").orNull ?: "0.1.0"
@@ -14,12 +12,13 @@ val appVersionCode = providers.gradleProperty("versionCode").orNull?.let { value
 
 android {
     namespace = "com.espflashernext.app"
-    compileSdk = 36
+    compileSdk = 37
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "com.espflashernext.app"
         minSdk = 24
-        targetSdk = 36
+        targetSdk = 37
         versionCode = appVersionCode
         versionName = appVersionName
     }
@@ -57,9 +56,9 @@ kotlin {
 }
 
 dependencies {
-    implementation(compose.runtime)
-    implementation(compose.foundation)
-    implementation(compose.ui)
+    implementation(libs.compose.runtime)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.ui)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -71,5 +70,5 @@ dependencies {
     implementation(libs.usb.serial.for.android)
     implementation(libs.miuix.ui.android)
 
-    debugImplementation(compose.uiTooling)
+    debugImplementation(libs.compose.ui.tooling)
 }
