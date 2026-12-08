@@ -21,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -64,8 +63,15 @@ private fun LiquidBlob(color: Color, size: Dp, x: Dp, y: Dp) {
         modifier = Modifier
             .offset(x = x, y = y)
             .size(size)
-            .blur(76.dp)
-            .background(color.copy(alpha = 0.34f), CircleShape),
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        color.copy(alpha = 0.38f),
+                        color.copy(alpha = 0.16f),
+                        Color.Transparent,
+                    ),
+                ),
+            ),
     )
 }
 
