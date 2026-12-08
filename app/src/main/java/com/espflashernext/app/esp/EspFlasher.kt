@@ -247,22 +247,22 @@ class EspFlasher(
         )
 
         val blockSize = FLASH_WRITE_SIZE_ROM
-        val paddedSize = roundUp(image.data.size, 4)
+        val paddedSize = roundUp(image.data.size, blockSize)
         val padded = ByteArray(paddedSize) { 0xFF.toByte() }
         image.data.copyInto(padded, 0, 0, image.data.size)
 
-        val blocks = (paddedSize + blockSize - 1) / blockSize
+        val blocks = paddedSize / blockSize
         val eraseSize = if (target == EspChip.ESP8266) {
-            esp8266EraseSize(image.offset, paddedSize)
+            esp8266EraseSize(image.offset, image.data.size)
         } else {
-            roundUp(paddedSize, FLASH_SECTOR_SIZE).toLong()
+            roundUp(image.data.size, FLASH_SECTOR_SIZE).toLong()
         }
         flashBegin(eraseSize, image.offset, blocks, blockSize)
 
         for (sequence in 0 until blocks) {
             checkCancelled()
             val start = sequence * blockSize
-            val end = minOf(start + blockSize, paddedSize)
+            val end = start + blockSize
             val block = padded.copyOfRange(start, end)
             flashData(block, sequence)
 
@@ -278,8 +278,10 @@ class EspFlasher(
             )
         }
 
-        // Leave the ROM in download mode while the MD5 is calculated.
-        flashEnd(stayInBootloader = true)
+        if (target != EspChip.ESP8266) {
+            // Leave the ROM in download mode while the MD5 is calculated.
+            flashEnd(stayInBootloader = true)
+        }
 
         if (verify) {
             if (!target.supportsMd5) {
