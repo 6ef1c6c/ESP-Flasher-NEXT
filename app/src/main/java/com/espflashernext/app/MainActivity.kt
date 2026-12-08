@@ -14,7 +14,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import com.espflashernext.app.ui.EspFlasherScreen
-import com.espflashernext.app.ui.EspFlasherTheme
 import com.espflashernext.app.ui.FlashViewModel
 import com.espflashernext.app.usb.UsbActions
 
@@ -57,9 +56,7 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            EspFlasherTheme {
-                EspFlasherScreen(viewModel)
-            }
+            EspFlasherScreen(viewModel)
         }
     }
 

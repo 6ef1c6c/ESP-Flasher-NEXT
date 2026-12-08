@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +51,6 @@ import com.espflashernext.app.firmware.OffsetParser
 import com.espflashernext.app.firmware.formatByteSize
 import com.espflashernext.app.usb.UsbDeviceInfo
 import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
@@ -60,120 +63,167 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun EspFlasherScreen(viewModel: FlashViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    if (state.monitor.visible) {
-        SerialMonitorScreen(viewModel, state)
-        return
+    BackHandler(enabled = state.selectedTab != AppTab.FLASH) {
+        viewModel.selectTab(AppTab.FLASH)
     }
 
-    val view = LocalView.current
-    DisposableEffect(state.isFlashing) {
-        val window = findActivity(view.context)?.window
-        if (state.isFlashing) {
-            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-        onDispose {
-            if (state.isFlashing) {
-                window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-        }
-    }
-
-    val firmwarePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments(),
-    ) { uris ->
-        viewModel.addFirmware(uris)
-    }
-
-    Scaffold(
-        topBar = {
-            SmallTopAppBar(
-                title = "ESP Flasher NEXT",
-                subtitle = "ESP32 固件刷写",
-                actions = {
-                    TextButton(
-                        text = "串口",
-                        onClick = { viewModel.openMonitor() },
-                        enabled = !state.isFlashing,
-                    )
-                    TextButton(
-                        text = "扫描",
-                        onClick = { viewModel.refreshDevices() },
-                    )
-                },
-            )
-        },
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 8.dp,
-                bottom = 32.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            item {
-                DeviceCard(
-                    state = state,
-                    onRefresh = viewModel::refreshDevices,
-                    onConnect = viewModel::connect,
-                    onRequestPermission = viewModel::requestPermission,
-                    onDisconnect = viewModel::disconnect,
-                    onSelectDevice = viewModel::selectDevice,
-                )
-            }
-
-            state.chip?.let { chip ->
-                item {
-                    ChipCard(
-                        chip = chip,
-                        enabled = !state.isFlashing,
-                        onReboot = viewModel::rebootDevice,
-                    )
+    EspFlasherTheme(themeMode = state.themeMode) {
+        CompositionLocalProvider(LocalGlassEffects provides state.glassEffects) {
+            val view = LocalView.current
+            val keepScreenOn = state.isFlashing && state.keepScreenOn
+            DisposableEffect(keepScreenOn) {
+                val window = findActivity(view.context)?.window
+                if (keepScreenOn) {
+                    window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                onDispose {
+                    if (keepScreenOn) {
+                        window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
                 }
             }
 
+            val firmwarePicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenMultipleDocuments(),
+            ) { uris ->
+                viewModel.addFirmware(uris)
+            }
+
+            Box(modifier = Modifier.fillMaxSize()) {
+                LiquidBackground(modifier = Modifier.fillMaxSize())
+
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    topBar = { AppTopBar(state.selectedTab, viewModel) },
+                ) { innerPadding ->
+                    when (state.selectedTab) {
+                        AppTab.FLASH -> FlashTabContent(
+                            state = state,
+                            viewModel = viewModel,
+                            innerPadding = innerPadding,
+                            onAddFirmware = { firmwarePicker.launch(arrayOf("*/*")) },
+                        )
+
+                        AppTab.MONITOR -> SerialTabContent(state, viewModel, innerPadding)
+                        AppTab.SETTINGS -> SettingsTabContent(state, viewModel, innerPadding)
+                        AppTab.ABOUT -> AboutTabContent(innerPadding)
+                    }
+                }
+
+                GlassBottomBar(
+                    selectedTab = state.selectedTab,
+                    onSelect = viewModel::selectTab,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .imePadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppTopBar(tab: AppTab, viewModel: FlashViewModel) {
+    val title = when (tab) {
+        AppTab.FLASH -> "ESP Flasher NEXT"
+        AppTab.MONITOR -> "串口助手"
+        AppTab.SETTINGS -> "设置"
+        AppTab.ABOUT -> "关于"
+    }
+    val subtitle = when (tab) {
+        AppTab.FLASH -> "USB OTG · 免 root"
+        AppTab.MONITOR -> "串口监视与发送"
+        AppTab.SETTINGS -> "刷写与串口偏好"
+        AppTab.ABOUT -> "版本、许可证与反馈"
+    }
+    SmallTopAppBar(
+        title = title,
+        subtitle = subtitle,
+        color = Color.Transparent,
+        actions = {
+            when (tab) {
+                AppTab.FLASH -> TextButton(text = "扫描", onClick = viewModel::refreshDevices)
+                AppTab.MONITOR -> TextButton(text = "清空", onClick = viewModel::clearMonitorText)
+                else -> Unit
+            }
+        },
+    )
+}
+
+@Composable
+private fun FlashTabContent(
+    state: FlashUiState,
+    viewModel: FlashViewModel,
+    innerPadding: PaddingValues,
+    onAddFirmware: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(innerPadding),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            DeviceCard(
+                state = state,
+                onRefresh = viewModel::refreshDevices,
+                onConnect = viewModel::connect,
+                onRequestPermission = viewModel::requestPermission,
+                onDisconnect = viewModel::disconnect,
+                onSelectDevice = viewModel::selectDevice,
+            )
+        }
+
+        state.chip?.let { chip ->
             item {
-                FirmwareCard(
-                    firmware = state.firmware,
+                ChipCard(
+                    chip = chip,
                     enabled = !state.isFlashing,
-                    onAdd = { firmwarePicker.launch(arrayOf("*/*")) },
-                    onRemove = viewModel::removeFirmware,
-                    onOffsetChange = viewModel::updateOffset,
-                    onClear = viewModel::clearFirmware,
+                    onReboot = viewModel::rebootDevice,
                 )
             }
+        }
 
-            item {
-                OptionsCard(
-                    baudRate = state.baudRate,
-                    verify = state.verify,
-                    autoReset = state.autoReset,
-                    enabled = !state.isFlashing,
-                    onBaudRateChange = viewModel::setBaudRate,
-                    onVerifyChange = viewModel::setVerify,
-                    onAutoResetChange = viewModel::setAutoReset,
-                )
-            }
+        item {
+            FirmwareCard(
+                firmware = state.firmware,
+                enabled = !state.isFlashing,
+                onAdd = onAddFirmware,
+                onRemove = viewModel::removeFirmware,
+                onOffsetChange = viewModel::updateOffset,
+                onClear = viewModel::clearFirmware,
+            )
+        }
 
-            item {
-                ActionCard(
-                    state = state,
-                    onFlash = viewModel::startFlash,
-                    onCancel = viewModel::cancelFlash,
-                    onDismissError = viewModel::clearError,
-                )
-            }
+        item {
+            OptionsCard(
+                baudRate = state.baudRate,
+                verify = state.verify,
+                autoReset = state.autoReset,
+                enabled = !state.isFlashing,
+                onBaudRateChange = viewModel::setBaudRate,
+                onVerifyChange = viewModel::setVerify,
+                onAutoResetChange = viewModel::setAutoReset,
+            )
+        }
 
-            item {
-                LogCard(
-                    logs = state.logs,
-                    onClear = viewModel::clearLogs,
-                )
-            }
+        item {
+            ActionCard(
+                state = state,
+                onFlash = viewModel::startFlash,
+                onCancel = viewModel::cancelFlash,
+                onDismissError = viewModel::clearError,
+            )
+        }
+
+        item {
+            LogCard(
+                logs = state.logs,
+                onClear = viewModel::clearLogs,
+            )
         }
     }
 }
@@ -197,7 +247,7 @@ private fun DeviceCard(
     }
     val statusColors = statusPalette(state.status, state.permissionPending)
 
-    Card(insideMargin = PaddingValues(16.dp)) {
+    GlassCard(insideMargin = PaddingValues(16.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth(),
@@ -363,7 +413,7 @@ private fun ChipCard(
     enabled: Boolean,
     onReboot: () -> Unit,
 ) {
-    Card(insideMargin = PaddingValues(16.dp)) {
+    GlassCard(insideMargin = PaddingValues(16.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -407,7 +457,7 @@ private fun FirmwareCard(
     onOffsetChange: (String, Long) -> Unit,
     onClear: () -> Unit,
 ) {
-    Card(insideMargin = PaddingValues(16.dp)) {
+    GlassCard(insideMargin = PaddingValues(16.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -542,7 +592,7 @@ private fun OptionsCard(
     onVerifyChange: (Boolean) -> Unit,
     onAutoResetChange: (Boolean) -> Unit,
 ) {
-    Card(insideMargin = PaddingValues(16.dp)) {
+    GlassCard(insideMargin = PaddingValues(16.dp)) {
         Text(
             text = "刷写设置",
             fontSize = 17.sp,
@@ -635,7 +685,7 @@ private fun ActionCard(
     onCancel: () -> Unit,
     onDismissError: () -> Unit,
 ) {
-    Card(insideMargin = PaddingValues(16.dp)) {
+    GlassCard(insideMargin = PaddingValues(16.dp)) {
         state.error?.let { error ->
             Box(
                 modifier = Modifier
@@ -736,7 +786,7 @@ private fun LogCard(
     logs: List<LogEntry>,
     onClear: () -> Unit,
 ) {
-    Card(insideMargin = PaddingValues(16.dp)) {
+    GlassCard(insideMargin = PaddingValues(16.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

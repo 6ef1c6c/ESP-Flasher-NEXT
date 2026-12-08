@@ -24,6 +24,19 @@ data class LogEntry(
     val message: String,
 )
 
+enum class AppTab(val label: String) {
+    FLASH("刷写"),
+    MONITOR("串口"),
+    SETTINGS("设置"),
+    ABOUT("关于"),
+}
+
+enum class AppThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK,
+}
+
 data class ChipDetails(
     val name: String,
     val chipId: Int,
@@ -40,6 +53,8 @@ data class SerialMonitorState(
     val hexSend: Boolean = false,
     val sendNewline: Boolean = true,
     val autoScroll: Boolean = true,
+    val resetOnOpen: Boolean = true,
+    val receivedBytes: Long = 0,
     val error: String? = null,
 )
 
@@ -58,6 +73,10 @@ data class FlashUiState(
     val error: String? = null,
     val permissionPending: Boolean = false,
     val monitor: SerialMonitorState = SerialMonitorState(),
+    val selectedTab: AppTab = AppTab.FLASH,
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val glassEffects: Boolean = true,
+    val keepScreenOn: Boolean = true,
 ) {
     val isConnected: Boolean get() = status == ConnectionStatus.CONNECTED
     val canFlash: Boolean get() = isConnected && firmware.isNotEmpty() && !isFlashing

@@ -15,7 +15,7 @@ data class EspChip(
             chipId = -1,
             magic = 0xFFF0C101L,
             supportsMd5 = false,
-            supportsBaudChange = false,
+            supportsBaudChange = true,
             extendedFlashParams = false,
         )
         private val ESP32 = EspChip("ESP32", 0, 0x00F01D83L, extendedFlashParams = false)

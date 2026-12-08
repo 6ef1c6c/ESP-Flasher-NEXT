@@ -112,11 +112,12 @@ class EspFlasher(
         val target = chip ?: throw EspException("设备尚未连接")
         validateImages(images)
 
-        if (options.baudRate != transport.baudRate &&
-            target.supportsBaudChange &&
-            !transport.isUsbJtag
-        ) {
-            changeBaud(options.baudRate)
+        if (options.baudRate != transport.baudRate) {
+            if (target.supportsBaudChange && !transport.isUsbJtag) {
+                changeBaud(options.baudRate)
+            } else {
+                logger("当前连接不支持切换波特率，保持 ${transport.baudRate}")
+            }
         }
 
         configureFlash(target, images)
@@ -145,18 +146,20 @@ class EspFlasher(
     }
 
     private fun detectChip(): EspChip {
+        val magic = readMagic()
+        if (magic != null) {
+            EspChip.byMagic(magic)?.let { return it }
+        }
+
         val securityId = readSecurityChipId()
         if (securityId != null) {
             EspChip.byId(securityId)?.let { return it }
             throw EspException("不支持的芯片 ID：$securityId（可能是较新的芯片或预生产版本）")
         }
 
-        val magic = readMagic()
         if (magic != null) {
-            EspChip.byMagic(magic)?.let { return it }
             throw EspException("不支持的芯片 magic：0x%08X".format(Locale.US, magic))
         }
-
         throw EspException("无法识别芯片：设备没有返回芯片 ID 或 magic")
     }
 
@@ -249,8 +252,12 @@ class EspFlasher(
         image.data.copyInto(padded, 0, 0, image.data.size)
 
         val blocks = (paddedSize + blockSize - 1) / blockSize
-        val eraseSize = roundUp(paddedSize, FLASH_SECTOR_SIZE)
-        flashBegin(eraseSize.toLong(), image.offset, blocks, blockSize)
+        val eraseSize = if (target == EspChip.ESP8266) {
+            esp8266EraseSize(image.offset, paddedSize)
+        } else {
+            roundUp(paddedSize, FLASH_SECTOR_SIZE).toLong()
+        }
+        flashBegin(eraseSize, image.offset, blocks, blockSize)
 
         for (sequence in 0 until blocks) {
             checkCancelled()
@@ -526,6 +533,20 @@ class EspFlasher(
         sleep(100)
         transport.setDtr(false)
         transport.setRts(false)
+    }
+
+    private fun esp8266EraseSize(offset: Long, size: Int): Long {
+        val sectorSize = FLASH_SECTOR_SIZE.toLong()
+        val sectorsPerBlock = 16L
+        val sectors = (size + sectorSize - 1) / sectorSize
+        val startSector = offset / sectorSize
+        var headSectors = sectorsPerBlock - startSector % sectorsPerBlock
+        if (headSectors > sectors) headSectors = sectors
+        return if (sectors < 2 * headSectors) {
+            (sectors + 1) / 2 * sectorSize
+        } else {
+            (sectors - headSectors) * sectorSize
+        }
     }
 
     private fun validateImages(images: List<FlashImage>) {

@@ -1,9 +1,9 @@
 package com.espflashernext.app.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,26 +39,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-fun SerialMonitorScreen(
-    viewModel: FlashViewModel,
+fun SerialTabContent(
     state: FlashUiState,
+    viewModel: FlashViewModel,
+    innerPadding: PaddingValues,
 ) {
     val monitor = state.monitor
     var input by remember { mutableStateOf("") }
     val scrollState = rememberScrollState()
-
-    BackHandler {
-        viewModel.closeMonitor()
-    }
 
     LaunchedEffect(monitor.text, scrollState.maxValue, monitor.autoScroll) {
         if (monitor.autoScroll) {
@@ -65,45 +60,25 @@ fun SerialMonitorScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            SmallTopAppBar(
-                title = "串口助手",
-                subtitle = "监视与发送串口数据",
-                navigationIcon = {
-                    TextButton(text = "返回", onClick = viewModel::closeMonitor)
-                },
-                actions = {
-                    TextButton(text = "清空", onClick = viewModel::clearMonitorText)
-                },
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(innerPadding)
+            .imePadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item { MonitorDeviceCard(state, viewModel) }
+        item { MonitorSettingsCard(monitor, viewModel) }
+        item { MonitorOutputCard(monitor, scrollState) }
+        item {
+            MonitorSendCard(
+                monitor = monitor,
+                input = input,
+                onInputChange = { input = it },
+                onSend = { viewModel.sendMonitorText(input) },
+                onClearInput = { input = "" },
             )
-        },
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            item {
-                MonitorDeviceCard(state, viewModel)
-            }
-            item {
-                MonitorSettingsCard(monitor, viewModel)
-            }
-            item {
-                MonitorOutputCard(monitor, scrollState)
-            }
-            item {
-                MonitorSendCard(
-                    monitor = monitor,
-                    input = input,
-                    onInputChange = { input = it },
-                    onSend = { viewModel.sendMonitorText(input) },
-                    onClearInput = { input = "" },
-                )
-            }
         }
     }
 }
@@ -116,7 +91,7 @@ private fun MonitorDeviceCard(
     val monitor = state.monitor
     val device = state.selectedDevice
 
-    Card(insideMargin = PaddingValues(16.dp)) {
+    GlassCard(insideMargin = PaddingValues(16.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -166,7 +141,7 @@ private fun MonitorDeviceCard(
             when {
                 monitor.isOpen -> {
                     TextButton(text = "关闭串口", onClick = viewModel::stopMonitorPort)
-                    TextButton(text = "复位", onClick = viewModel::resetMonitorDevice)
+                    TextButton(text = "复位运行", onClick = viewModel::resetMonitorDevice)
                 }
 
                 monitor.isOpening || state.permissionPending -> {
@@ -199,7 +174,8 @@ private fun MonitorDeviceCard(
         if (!monitor.isOpen && !monitor.isOpening) {
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "串口助手会独占 USB 串口；打开时会先断开当前的刷写连接。",
+                text = "串口助手会独占 USB 串口；打开时会先断开刷写连接" +
+                    (if (monitor.resetOnOpen) "并复位设备，让芯片运行固件。" else "。"),
                 fontSize = 11.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -212,7 +188,7 @@ private fun MonitorSettingsCard(
     monitor: SerialMonitorState,
     viewModel: FlashViewModel,
 ) {
-    Card(insideMargin = PaddingValues(16.dp)) {
+    GlassCard(insideMargin = PaddingValues(16.dp)) {
         Text(
             text = "串口设置",
             fontSize = 17.sp,
@@ -225,15 +201,26 @@ private fun MonitorSettingsCard(
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(115_200, 460_800, 921_600).forEach { rate ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(9_600, 74_880, 115_200, 230_400, 460_800, 921_600).forEach { rate ->
                 MonitorBaudChip(
-                    label = "${rate / 1000}k",
+                    label = if (rate == 74_880) "74.88k" else "${rate / 1000}k",
                     selected = monitor.baudRate == rate,
                     onClick = { viewModel.setMonitorBaudRate(rate) },
                 )
             }
         }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "ESP8266 的 ROM 启动日志通常为 74880；固件日志请使用固件中配置的波特率。",
+            fontSize = 11.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
 
         Spacer(Modifier.height(14.dp))
         MonitorSwitchRow(
@@ -292,7 +279,7 @@ private fun MonitorOutputCard(
     monitor: SerialMonitorState,
     scrollState: ScrollState,
 ) {
-    Card(insideMargin = PaddingValues(16.dp)) {
+    GlassCard(insideMargin = PaddingValues(16.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -304,8 +291,9 @@ private fun MonitorOutputCard(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = "${monitor.text.length} 字符",
+                text = "${monitor.receivedBytes} B",
                 fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
@@ -321,7 +309,7 @@ private fun MonitorOutputCard(
         ) {
             if (monitor.text.isEmpty()) {
                 Text(
-                    text = "等待串口数据…",
+                    text = "等待串口数据…\n若一直无数据，请检查波特率并点击“复位运行”。",
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -348,7 +336,7 @@ private fun MonitorSendCard(
     onSend: () -> Unit,
     onClearInput: () -> Unit,
 ) {
-    Card(insideMargin = PaddingValues(16.dp)) {
+    GlassCard(insideMargin = PaddingValues(16.dp)) {
         Text(
             text = "发送数据",
             fontSize = 17.sp,

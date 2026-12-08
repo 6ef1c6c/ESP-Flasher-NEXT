@@ -46,6 +46,18 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
         private const val INITIAL_BAUD_RATE = 115_200
         private const val MONITOR_READ_TIMEOUT_MS = 100
         private val HEX_SEPARATORS = Regex("[\\s,;:]")
+        private const val PREFS_NAME = "esp_flasher_prefs"
+        private const val KEY_FLASH_BAUD = "flash_baud"
+        private const val KEY_VERIFY = "verify"
+        private const val KEY_AUTO_RESET = "auto_reset"
+        private const val KEY_MONITOR_BAUD = "monitor_baud"
+        private const val KEY_HEX_SEND = "hex_send"
+        private const val KEY_SEND_NEWLINE = "send_newline"
+        private const val KEY_AUTO_SCROLL = "auto_scroll"
+        private const val KEY_MONITOR_RESET = "monitor_reset"
+        private const val KEY_THEME = "theme"
+        private const val KEY_GLASS = "glass"
+        private const val KEY_KEEP_SCREEN = "keep_screen"
     }
 
     private enum class PermissionPurpose {
@@ -56,8 +68,27 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application
     private val usbManager = application.getSystemService(Context.USB_SERVICE) as UsbManager
     private val firmwareReader = FirmwareReader(application.contentResolver)
+    private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    private val _uiState = MutableStateFlow(FlashUiState())
+    private val _uiState = MutableStateFlow(
+        FlashUiState(
+            baudRate = prefs.getInt(KEY_FLASH_BAUD, 460_800),
+            verify = prefs.getBoolean(KEY_VERIFY, true),
+            autoReset = prefs.getBoolean(KEY_AUTO_RESET, true),
+            themeMode = runCatching {
+                AppThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: AppThemeMode.SYSTEM.name)
+            }.getOrDefault(AppThemeMode.SYSTEM),
+            glassEffects = prefs.getBoolean(KEY_GLASS, true),
+            keepScreenOn = prefs.getBoolean(KEY_KEEP_SCREEN, true),
+            monitor = SerialMonitorState(
+                baudRate = prefs.getInt(KEY_MONITOR_BAUD, 115_200),
+                hexSend = prefs.getBoolean(KEY_HEX_SEND, false),
+                sendNewline = prefs.getBoolean(KEY_SEND_NEWLINE, true),
+                autoScroll = prefs.getBoolean(KEY_AUTO_SCROLL, true),
+                resetOnOpen = prefs.getBoolean(KEY_MONITOR_RESET, true),
+            ),
+        ),
+    )
     val uiState: StateFlow<FlashUiState> = _uiState.asStateFlow()
 
     @Volatile
@@ -362,16 +393,34 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
     fun setBaudRate(baudRate: Int) {
         if (_uiState.value.isFlashing) return
         _uiState.update { it.copy(baudRate = baudRate) }
+        prefs.edit().putInt(KEY_FLASH_BAUD, baudRate).apply()
     }
 
     fun setVerify(enabled: Boolean) {
         if (_uiState.value.isFlashing) return
         _uiState.update { it.copy(verify = enabled) }
+        prefs.edit().putBoolean(KEY_VERIFY, enabled).apply()
     }
 
     fun setAutoReset(enabled: Boolean) {
         if (_uiState.value.isFlashing) return
         _uiState.update { it.copy(autoReset = enabled) }
+        prefs.edit().putBoolean(KEY_AUTO_RESET, enabled).apply()
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        _uiState.update { it.copy(themeMode = mode) }
+        prefs.edit().putString(KEY_THEME, mode.name).apply()
+    }
+
+    fun setGlassEffects(enabled: Boolean) {
+        _uiState.update { it.copy(glassEffects = enabled) }
+        prefs.edit().putBoolean(KEY_GLASS, enabled).apply()
+    }
+
+    fun setKeepScreenOn(enabled: Boolean) {
+        _uiState.update { it.copy(keepScreenOn = enabled) }
+        prefs.edit().putBoolean(KEY_KEEP_SCREEN, enabled).apply()
     }
 
     fun selectDevice(info: UsbDeviceInfo) {
@@ -394,21 +443,30 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
         addLog("已清空固件列表")
     }
 
-    fun openMonitor() {
-        if (_uiState.value.isFlashing) {
+    fun selectTab(tab: AppTab) {
+        val state = _uiState.value
+        if (state.selectedTab == tab) return
+        if (tab == AppTab.MONITOR && state.isFlashing) {
             addLog("刷写进行中，暂时不能打开串口助手", LogLevel.WARN)
             return
         }
-        if (_uiState.value.permissionPending) {
-            addLog("正在等待 USB 授权，请稍后再打开串口助手", LogLevel.WARN)
-            return
+        if (state.selectedTab == AppTab.MONITOR) {
+            stopMonitor(keepVisible = false)
         }
-        updateMonitor { it.copy(visible = true, error = null) }
+        _uiState.update {
+            it.copy(
+                selectedTab = tab,
+                monitor = it.monitor.copy(visible = tab == AppTab.MONITOR, error = null),
+            )
+        }
+        if (tab == AppTab.MONITOR) {
+            startMonitor()
+        }
     }
 
-    fun closeMonitor() {
-        stopMonitor(keepVisible = false)
-    }
+    fun openMonitor() = selectTab(AppTab.MONITOR)
+
+    fun closeMonitor() = selectTab(AppTab.FLASH)
 
     fun stopMonitorPort() {
         stopMonitor(keepVisible = true)
@@ -433,7 +491,8 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        if (flasher != null || transport != null) {
+        val switching = flasher != null || transport != null
+        if (switching) {
             addLog("正在关闭刷写连接，切换到串口助手…")
             disconnect()
         }
@@ -445,18 +504,30 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
         monitorJob = viewModelScope.launch(Dispatchers.IO) {
             var opened: UsbSerialTransport? = null
             try {
-                val port = UsbSerialTransport.open(
-                    usbManager = usbManager,
-                    device = info.device,
-                    baudRate = baudRate,
-                )
-                opened = port
+                if (switching) delay(200)
+                var port: UsbSerialTransport? = null
+                var lastError: Exception? = null
+                for (attempt in 0 until 2) {
+                    try {
+                        port = UsbSerialTransport.open(
+                            usbManager = usbManager,
+                            device = info.device,
+                            baudRate = baudRate,
+                        )
+                        break
+                    } catch (e: Exception) {
+                        lastError = e
+                        if (attempt == 0) delay(250)
+                    }
+                }
+                val openedPort = port ?: throw (lastError ?: IOException("无法打开串口"))
+                opened = openedPort
                 if (generation != monitorGeneration || !isActive || !_uiState.value.monitor.visible) {
-                    port.close()
+                    openedPort.close()
                     return@launch
                 }
 
-                monitorTransport = port
+                monitorTransport = openedPort
                 updateMonitor {
                     it.copy(
                         isOpen = true,
@@ -466,11 +537,23 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 addLog("串口助手已打开：${info.displayName} @ $baudRate", LogLevel.SUCCESS)
 
+                if (_uiState.value.monitor.resetOnOpen) {
+                    try {
+                        openedPort.setDtr(false)
+                        openedPort.setRts(true)
+                        delay(100)
+                        openedPort.setRts(false)
+                        addLog("已发送复位脉冲，设备应开始运行固件")
+                    } catch (e: Exception) {
+                        addLog("自动复位失败：${e.message}", LogLevel.WARN)
+                    }
+                }
+
                 val buffer = ByteArray(4096)
                 while (isActive && generation == monitorGeneration) {
-                    val count = port.read(buffer, MONITOR_READ_TIMEOUT_MS)
+                    val count = openedPort.read(buffer, MONITOR_READ_TIMEOUT_MS)
                     if (count > 0) {
-                        appendMonitorText(String(buffer, 0, count, Charsets.UTF_8))
+                        appendMonitorBytes(buffer, count)
                     }
                 }
             } catch (e: CancellationException) {
@@ -502,6 +585,7 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
     fun setMonitorBaudRate(baudRate: Int) {
         if (baudRate == _uiState.value.monitor.baudRate) return
         updateMonitor { it.copy(baudRate = baudRate) }
+        prefs.edit().putInt(KEY_MONITOR_BAUD, baudRate).apply()
         val currentTransport = monitorTransport ?: return
         viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -537,18 +621,26 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setMonitorHexSend(enabled: Boolean) {
         updateMonitor { it.copy(hexSend = enabled) }
+        prefs.edit().putBoolean(KEY_HEX_SEND, enabled).apply()
     }
 
     fun setMonitorSendNewline(enabled: Boolean) {
         updateMonitor { it.copy(sendNewline = enabled) }
+        prefs.edit().putBoolean(KEY_SEND_NEWLINE, enabled).apply()
     }
 
     fun setMonitorAutoScroll(enabled: Boolean) {
         updateMonitor { it.copy(autoScroll = enabled) }
+        prefs.edit().putBoolean(KEY_AUTO_SCROLL, enabled).apply()
+    }
+
+    fun setMonitorResetOnOpen(enabled: Boolean) {
+        updateMonitor { it.copy(resetOnOpen = enabled) }
+        prefs.edit().putBoolean(KEY_MONITOR_RESET, enabled).apply()
     }
 
     fun clearMonitorText() {
-        updateMonitor { it.copy(text = "") }
+        updateMonitor { it.copy(text = "", receivedBytes = 0) }
     }
 
     fun sendMonitorText(input: String) {
@@ -597,6 +689,18 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
     private fun updateMonitor(transform: (SerialMonitorState) -> SerialMonitorState) {
         _uiState.update { state ->
             state.copy(monitor = transform(state.monitor))
+        }
+    }
+
+    private fun appendMonitorBytes(buffer: ByteArray, count: Int) {
+        val text = String(buffer, 0, count, Charsets.UTF_8)
+        _uiState.update { state ->
+            state.copy(
+                monitor = state.monitor.copy(
+                    text = (state.monitor.text + text).takeLast(MAX_MONITOR_CHARS),
+                    receivedBytes = state.monitor.receivedBytes + count,
+                ),
+            )
         }
     }
 
