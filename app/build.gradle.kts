@@ -67,7 +67,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.kotlinx.coroutines.android)
 
-    implementation(libs.usb.serial.for.android)
+    implementation(libs.usb.serial)
     implementation(libs.miuix.ui.android)
 
     debugImplementation(libs.compose.ui.tooling)
