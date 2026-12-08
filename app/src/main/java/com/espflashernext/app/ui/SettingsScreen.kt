@@ -54,7 +54,7 @@ fun SettingsTabContent(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    listOf(115_200, 460_800, 921_600).forEach { rate ->
+                    listOf(115_200, 230_400, 460_800, 921_600).forEach { rate ->
                         GlassChoiceChip(
                             label = "${rate / 1000}k",
                             selected = state.baudRate == rate,

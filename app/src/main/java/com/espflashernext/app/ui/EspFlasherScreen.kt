@@ -443,6 +443,14 @@ private fun ChipCard(
             fontFamily = FontFamily.Monospace,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
+        if (chip.name == "ESP8266") {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "ESP8266 启动日志通常为 74880；该芯片 ROM 不支持 MD5，校验会自动跳过。",
+                fontSize = 11.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
         Spacer(Modifier.height(8.dp))
         TextButton(text = "重启设备", onClick = onReboot, enabled = enabled)
     }
@@ -606,7 +614,7 @@ private fun OptionsCard(
         )
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(115_200, 460_800, 921_600).forEach { rate ->
+            listOf(115_200, 230_400, 460_800, 921_600).forEach { rate ->
                 BaudChip(
                     label = "${rate / 1000}k",
                     selected = baudRate == rate,
