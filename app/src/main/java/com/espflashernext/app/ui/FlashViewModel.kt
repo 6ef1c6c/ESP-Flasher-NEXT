@@ -567,6 +567,12 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 if (monitorTransport === opened) {
                     monitorTransport = null
+                    updateMonitor {
+                        it.copy(
+                            isOpen = false,
+                            isOpening = false,
+                        )
+                    }
                 }
                 opened?.close()
                 if (generation == monitorGeneration) {
