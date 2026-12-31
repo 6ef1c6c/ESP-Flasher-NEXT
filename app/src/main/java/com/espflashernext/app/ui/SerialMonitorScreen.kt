@@ -122,7 +122,7 @@ private fun SerialConnectionCard(
         else -> "未连接"
     }
 
-    GlassCard(padding = PaddingValues(16.dp)) {
+    GlassCard(padding = PaddingValues(14.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -130,8 +130,8 @@ private fun SerialConnectionCard(
             IconBadge(
                 icon = if (monitor.isOpen) AppIcon.TERMINAL else AppIcon.USB,
                 tint = if (monitor.isOpen) AppColors.Emerald else scheme.primary,
-                size = 42.dp,
-                iconSize = 22.dp,
+                size = 40.dp,
+                iconSize = 21.dp,
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -163,7 +163,7 @@ private fun SerialConnectionCard(
             StatusPill(text = statusText, color = statusColor)
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
 
         when {
             monitor.isOpen -> {
