@@ -21,11 +21,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -35,44 +35,47 @@ fun SettingsTabContent(
     innerPadding: PaddingValues,
 ) {
     val context = LocalContext.current
+    val scheme = MiuixTheme.colorScheme
+    val muted = scheme.onSurfaceVariantSummary
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(innerPadding),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { GlassSectionTitle("刷写") }
         item {
-            GlassCard {
-                Text("默认串口速度", fontSize = 15.sp)
+            SectionLabel(icon = AppIcon.BOLT, text = "刷写")
+        }
+        item {
+            GlassCard(padding = PaddingValues(18.dp)) {
+                Text(
+                    text = "默认串口速度",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onSurface,
+                )
                 Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf(115_200, 230_400, 460_800, 921_600).forEach { rate ->
-                        GlassChoiceChip(
-                            label = "${rate / 1000}k",
-                            selected = state.baudRate == rate,
-                            onClick = { viewModel.setBaudRate(rate) },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
+                SegmentedControl(
+                    options = FlashBaudRates,
+                    selected = state.baudRate,
+                    label = { formatBaud(it) },
+                    onSelect = viewModel::setBaudRate,
+                    enabled = !state.isFlashing,
+                )
+                InsetDivider()
                 SettingSwitchRow(
                     title = "MD5 校验",
-                    summary = "刷写完成后由芯片计算并核对 MD5",
+                    summary = "写入完成后由芯片计算并比对 Flash 的 MD5",
                     checked = state.verify,
                     enabled = !state.isFlashing,
                     onCheckedChange = viewModel::setVerify,
                 )
+                InsetDivider()
                 SettingSwitchRow(
                     title = "自动复位",
-                    summary = "连接时通过 DTR/RTS 进入下载模式",
+                    summary = "连接时通过 DTR/RTS 自动进入下载模式",
                     checked = state.autoReset,
                     enabled = !state.isFlashing,
                     onCheckedChange = viewModel::setAutoReset,
@@ -80,111 +83,95 @@ fun SettingsTabContent(
             }
         }
 
-        item { GlassSectionTitle("串口") }
         item {
-            GlassCard {
-                Text("默认波特率", fontSize = 15.sp)
+            SectionLabel(icon = AppIcon.TERMINAL, text = "串口")
+        }
+        item {
+            GlassCard(padding = PaddingValues(18.dp)) {
+                Text(
+                    text = "默认波特率",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onSurface,
+                )
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    listOf(9_600, 74_880, 115_200, 230_400, 460_800, 921_600).forEach { rate ->
-                        GlassChoiceChip(
-                            label = if (rate == 74_880) "74.88k" else "${rate / 1000}k",
+                    SerialBaudRates.forEach { rate ->
+                        SelectChip(
+                            label = formatBaud(rate),
                             selected = state.monitor.baudRate == rate,
                             onClick = { viewModel.setMonitorBaudRate(rate) },
                         )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+                InsetDivider()
                 SettingSwitchRow(
                     title = "HEX 发送",
                     summary = "发送十六进制字节，例如 AA 55 01",
                     checked = state.monitor.hexSend,
                     onCheckedChange = viewModel::setMonitorHexSend,
                 )
+                InsetDivider()
                 SettingSwitchRow(
                     title = "发送换行",
                     summary = "文本发送时自动追加 CRLF",
                     checked = state.monitor.sendNewline,
                     onCheckedChange = viewModel::setMonitorSendNewline,
                 )
+                InsetDivider()
                 SettingSwitchRow(
                     title = "自动滚动",
                     summary = "收到新数据时滚动到串口输出底部",
                     checked = state.monitor.autoScroll,
                     onCheckedChange = viewModel::setMonitorAutoScroll,
                 )
+                InsetDivider()
                 SettingSwitchRow(
                     title = "打开时复位设备",
-                    summary = "打开串口后发送复位脉冲，让芯片运行固件而不是停在下载模式",
+                    summary = "打开串口后发送复位脉冲，让芯片运行固件",
                     checked = state.monitor.resetOnOpen,
                     onCheckedChange = viewModel::setMonitorResetOnOpen,
                 )
             }
         }
 
-        item { GlassSectionTitle("日志") }
         item {
-            GlassCard {
-                Text("运行日志", fontSize = 15.sp)
-                Spacer(Modifier.height(4.dp))
+            SectionLabel(icon = AppIcon.SPARKLE, text = "外观与体验")
+        }
+        item {
+            GlassCard(padding = PaddingValues(18.dp)) {
                 Text(
-                    text = "共 ${state.logs.size} 条，最多保留 200 条。遇到连接问题时请复制日志并反馈。",
-                    fontSize = 11.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    text = "主题",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onSurface,
                 )
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(
-                        text = "复制全部",
-                        enabled = state.logs.isNotEmpty(),
-                        onClick = {
-                            copyLogsToClipboard(context, state.logs)
-                            Toast.makeText(context, "日志已复制", Toast.LENGTH_SHORT).show()
-                        },
-                    )
-                    TextButton(
-                        text = "清空日志",
-                        enabled = state.logs.isNotEmpty(),
-                        onClick = viewModel::clearLogs,
-                    )
-                }
-            }
-        }
-
-        item { GlassSectionTitle("外观与体验") }
-        item {
-            GlassCard {
-                Text("主题", fontSize = 15.sp)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassChoiceChip(
-                        label = "跟随系统",
-                        selected = state.themeMode == AppThemeMode.SYSTEM,
-                        onClick = { viewModel.setThemeMode(AppThemeMode.SYSTEM) },
-                    )
-                    GlassChoiceChip(
-                        label = "浅色",
-                        selected = state.themeMode == AppThemeMode.LIGHT,
-                        onClick = { viewModel.setThemeMode(AppThemeMode.LIGHT) },
-                    )
-                    GlassChoiceChip(
-                        label = "深色",
-                        selected = state.themeMode == AppThemeMode.DARK,
-                        onClick = { viewModel.setThemeMode(AppThemeMode.DARK) },
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
+                SegmentedControl(
+                    options = listOf(AppThemeMode.SYSTEM, AppThemeMode.LIGHT, AppThemeMode.DARK),
+                    selected = state.themeMode,
+                    label = { mode ->
+                        when (mode) {
+                            AppThemeMode.SYSTEM -> "跟随系统"
+                            AppThemeMode.LIGHT -> "浅色"
+                            AppThemeMode.DARK -> "深色"
+                        }
+                    },
+                    onSelect = viewModel::setThemeMode,
+                )
+                InsetDivider()
                 SettingSwitchRow(
                     title = "液态玻璃效果",
-                    summary = "半透明卡片、模糊背景和悬浮底栏",
+                    summary = "半透明玻璃卡片、渐变光晕和悬浮底栏",
                     checked = state.glassEffects,
                     onCheckedChange = viewModel::setGlassEffects,
                 )
+                InsetDivider()
                 SettingSwitchRow(
                     title = "刷写时保持屏幕常亮",
                     summary = "避免刷写过程中屏幕自动熄灭",
@@ -193,13 +180,77 @@ fun SettingsTabContent(
                 )
             }
         }
-    }
-}
 
-private fun copyLogsToClipboard(context: Context, logs: List<LogEntry>) {
-    val text = logs.joinToString("\n") { "${it.time} [${it.level}] ${it.message}" }
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText("ESP Flasher NEXT 日志", text))
+        item {
+            SectionLabel(icon = AppIcon.DOCUMENT, text = "日志")
+        }
+        item {
+            GlassCard(padding = PaddingValues(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconBadge(
+                        icon = AppIcon.DOCUMENT,
+                        tint = scheme.primary,
+                        size = 38.dp,
+                        iconSize = 19.dp,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "运行日志",
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                        )
+                        Spacer(Modifier.height(1.dp))
+                        Text(
+                            text = "共 ${state.logs.size} 条 · 最多保留 200 条",
+                            fontSize = 11.sp,
+                            color = muted,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SoftButton(
+                        text = "复制全部",
+                        icon = AppIcon.COPY,
+                        onClick = {
+                            copyLogsToClipboard(context, state.logs)
+                            Toast.makeText(context, "日志已复制", Toast.LENGTH_SHORT).show()
+                        },
+                        enabled = state.logs.isNotEmpty(),
+                        modifier = Modifier.weight(1f),
+                        height = 42.dp,
+                        containerColor = scheme.primary.copy(alpha = 0.10f),
+                        contentColor = scheme.primary,
+                    )
+                    SoftButton(
+                        text = "清空日志",
+                        icon = AppIcon.TRASH,
+                        onClick = viewModel::clearLogs,
+                        enabled = state.logs.isNotEmpty(),
+                        modifier = Modifier.weight(1f),
+                        height = 42.dp,
+                        containerColor = AppColors.Rose.copy(alpha = 0.10f),
+                        contentColor = AppColors.Rose,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "遇到连接或串口问题时，可复制日志用于排查反馈。",
+                    fontSize = 11.sp,
+                    color = muted,
+                    lineHeight = 15.sp,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -210,18 +261,24 @@ private fun SettingSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true,
 ) {
+    val scheme = MiuixTheme.colorScheme
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, fontSize = 14.sp)
+            Text(
+                text = title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onSurface,
+            )
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = summary,
-                fontSize = 11.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                fontSize = 11.5.sp,
+                color = scheme.onSurfaceVariantSummary,
+                lineHeight = 15.sp,
             )
         }
         Spacer(Modifier.width(12.dp))
@@ -231,4 +288,10 @@ private fun SettingSwitchRow(
             enabled = enabled,
         )
     }
+}
+
+private fun copyLogsToClipboard(context: Context, logs: List<LogEntry>) {
+    val text = logs.joinToString("\n") { "${it.time} [${it.level}] ${it.message}" }
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(ClipData.newPlainText("ESP Flasher NEXT 日志", text))
 }

@@ -456,6 +456,7 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 selectedTab = tab,
+                error = null,
                 monitor = it.monitor.copy(visible = tab == AppTab.MONITOR, error = null),
             )
         }
