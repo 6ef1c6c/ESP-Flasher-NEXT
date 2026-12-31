@@ -206,7 +206,7 @@ fun GlassBottomBar(
                 .padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AppTab.entries.forEach { tab ->
+            for (tab in AppTab.entries) {
                 val selected = selectedTab == tab
                 val itemShape = RoundedCornerShape(24.dp)
                 val tint = if (selected) scheme.primary else scheme.onSurfaceVariantSummary
@@ -562,7 +562,7 @@ fun <T> SegmentedControl(
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        options.forEach { option ->
+        for (option in options) {
             val isSelected = option == selected
             val itemShape = RoundedCornerShape(12.dp)
             Box(
