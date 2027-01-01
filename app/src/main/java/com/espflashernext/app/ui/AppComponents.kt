@@ -1,8 +1,6 @@
 package com.espflashernext.app.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,7 +11,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,28 +19,28 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-val LocalGlassEffects = staticCompositionLocalOf { true }
 
 object AppColors {
     val Blue = Color(0xFF3B82F6)
@@ -55,133 +52,33 @@ object AppColors {
     val Slate = Color(0xFF94A3B8)
 }
 
-val BrandGradient: Brush = Brush.linearGradient(
-    colors = listOf(Color(0xFF2F7DFF), Color(0xFF06B6D4)),
-)
-
 val FlashBaudRates = listOf(115_200, 230_400, 460_800, 921_600)
-val SerialBaudRates = listOf(9_600, 74_880, 115_200, 230_400, 460_800, 921_600)
-
-fun formatBaud(rate: Int): String = when (rate) {
-    9_600 -> "9.6k"
-    74_880 -> "74.88k"
-    115_200 -> "115.2k"
-    230_400 -> "230.4k"
-    460_800 -> "460.8k"
-    921_600 -> "921.6k"
-    else -> "${rate / 1000}k"
-}
+val SerialBaudRates = listOf(9_600, 115_200, 230_400, 460_800, 921_600)
 
 @Composable
-fun LiquidBackground(modifier: Modifier = Modifier) {
-    val dark = LocalIsDarkTheme.current
-    val effects = LocalGlassEffects.current
-    val baseColors = if (dark) {
-        listOf(Color(0xFF050914), Color(0xFF0A1426), Color(0xFF060B16))
-    } else {
-        listOf(Color(0xFFF1F6FF), Color(0xFFFAFCFF), Color(0xFFEEF4FF))
-    }
-    Box(modifier = modifier.background(Brush.verticalGradient(baseColors))) {
-        if (effects) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-                fun glow(cx: Float, cy: Float, radius: Float, color: Color, alpha: Float) {
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                color.copy(alpha = alpha),
-                                color.copy(alpha = alpha * 0.35f),
-                                Color.Transparent,
-                            ),
-                            center = Offset(w * cx, h * cy),
-                            radius = radius,
-                        ),
-                    )
-                }
-                if (dark) {
-                    glow(0.08f, 0.06f, w * 1.10f, AppColors.Blue, 0.40f)
-                    glow(1.05f, 0.28f, w * 0.95f, AppColors.Cyan, 0.24f)
-                    glow(-0.05f, 0.72f, w * 1.0f, AppColors.Violet, 0.28f)
-                    glow(1.0f, 0.96f, w * 0.9f, AppColors.Blue, 0.22f)
-                } else {
-                    glow(0.05f, 0.05f, w * 1.10f, AppColors.Blue, 0.22f)
-                    glow(1.05f, 0.25f, w * 0.95f, AppColors.Cyan, 0.18f)
-                    glow(-0.05f, 0.75f, w * 1.0f, AppColors.Violet, 0.16f)
-                    glow(1.0f, 0.96f, w * 0.9f, AppColors.Blue, 0.14f)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun GlassPanel(
+fun AppPanel(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = RoundedCornerShape(20.dp),
+    backgroundColor: Color? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val dark = LocalIsDarkTheme.current
-    val effects = LocalGlassEffects.current
     val scheme = MiuixTheme.colorScheme
-    val fillBrush: Brush = if (effects) {
-        Brush.linearGradient(
-            colors = if (dark) {
-                listOf(
-                    Color(0xFF1C2942).copy(alpha = 0.78f),
-                    Color(0xFF0C1527).copy(alpha = 0.64f),
-                )
-            } else {
-                listOf(
-                    Color.White.copy(alpha = 0.88f),
-                    Color(0xFFF4F8FF).copy(alpha = 0.68f),
-                )
-            },
-        )
-    } else {
-        Brush.linearGradient(listOf(scheme.surfaceContainer, scheme.surfaceContainer))
-    }
-    val borderBrush = Brush.linearGradient(
-        colors = if (effects) {
-            if (dark) {
-                listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.04f))
-            } else {
-                listOf(Color.White.copy(alpha = 0.95f), Color(0xFFB6C6DD).copy(alpha = 0.35f))
-            }
-        } else {
-            listOf(scheme.dividerLine, scheme.dividerLine)
-        },
-    )
+    val background = backgroundColor ?: scheme.surfaceContainer
     Box(
         modifier = modifier
-            .shadow(
-                elevation = if (effects) 16.dp else 0.dp,
-                shape = shape,
-                ambientColor = if (dark) {
-                    Color.Black.copy(alpha = 0.42f)
-                } else {
-                    Color(0xFF1E3A8A).copy(alpha = 0.10f)
-                },
-                spotColor = if (dark) {
-                    Color.Black.copy(alpha = 0.50f)
-                } else {
-                    Color(0xFF1E3A8A).copy(alpha = 0.14f)
-                },
-            )
             .clip(shape)
-            .background(fillBrush, shape)
-            .border(if (dark) 0.8.dp else 1.dp, borderBrush, shape),
+            .background(background, shape),
         content = content,
     )
 }
 
 @Composable
-fun GlassCard(
+fun AppCard(
     modifier: Modifier = Modifier,
     padding: PaddingValues = PaddingValues(18.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    GlassPanel(modifier = modifier) {
+    AppPanel(modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -192,37 +89,34 @@ fun GlassCard(
 }
 
 @Composable
-fun GlassBottomBar(
+fun AppBottomBar(
     selectedTab: AppTab,
     onSelect: (AppTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MiuixTheme.colorScheme
-    GlassPanel(modifier = modifier, shape = RoundedCornerShape(32.dp)) {
+    AppPanel(
+        modifier = modifier,
+        shape = RoundedCornerShape(28.dp),
+        backgroundColor = scheme.surfaceContainerHigh,
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(68.dp)
+                .height(64.dp)
                 .padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             for (tab in AppTab.entries) {
                 val selected = selectedTab == tab
-                val itemShape = RoundedCornerShape(24.dp)
+                val itemShape = RoundedCornerShape(22.dp)
                 val tint = if (selected) scheme.primary else scheme.onSurfaceVariantSummary
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(itemShape)
-                        .background(if (selected) scheme.primary.copy(alpha = 0.14f) else Color.Transparent)
-                        .then(
-                            if (selected) {
-                                Modifier.border(0.8.dp, scheme.primary.copy(alpha = 0.22f), itemShape)
-                            } else {
-                                Modifier
-                            },
-                        )
+                        .background(if (selected) scheme.primary.copy(alpha = 0.12f) else Color.Transparent)
                         .clickable { onSelect(tab) },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -272,7 +166,6 @@ fun StatusPill(
         modifier = modifier
             .clip(shape)
             .background(color.copy(alpha = 0.14f))
-            .border(0.8.dp, color.copy(alpha = 0.24f), shape)
             .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -295,29 +188,22 @@ fun StatusPill(
 }
 
 @Composable
-fun GradientButton(
+fun PrimaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     icon: AppIcon? = null,
-    height: Dp = 54.dp,
+    height: Dp = 52.dp,
 ) {
-    val shape = RoundedCornerShape(18.dp)
-    val disabledBrush = Brush.linearGradient(
-        listOf(Color(0xFF64748B).copy(alpha = 0.55f), Color(0xFF94A3B8).copy(alpha = 0.40f)),
-    )
+    val scheme = MiuixTheme.colorScheme
+    val shape = RoundedCornerShape(14.dp)
+    val contentColor = if (enabled) scheme.onPrimary else scheme.onSurface.copy(alpha = 0.38f)
     Row(
         modifier = modifier
             .height(height)
-            .shadow(
-                elevation = if (enabled) 12.dp else 0.dp,
-                shape = shape,
-                ambientColor = Color(0xFF2563EB).copy(alpha = 0.28f),
-                spotColor = Color(0xFF2563EB).copy(alpha = 0.34f),
-            )
             .clip(shape)
-            .background(if (enabled) BrandGradient else disabledBrush)
+            .background(if (enabled) scheme.primary else scheme.onSurface.copy(alpha = 0.12f))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 18.dp),
         horizontalArrangement = Arrangement.Center,
@@ -326,7 +212,7 @@ fun GradientButton(
         if (icon != null) {
             Glyph(
                 icon = icon,
-                tint = Color.White.copy(alpha = if (enabled) 1f else 0.7f),
+                tint = contentColor,
                 size = 18.dp,
                 strokeWidth = 2.0.dp,
             )
@@ -334,7 +220,7 @@ fun GradientButton(
         }
         Text(
             text = text,
-            color = Color.White.copy(alpha = if (enabled) 1f else 0.7f),
+            color = contentColor,
             fontSize = 14.5.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -356,14 +242,13 @@ fun SoftButton(
     val scheme = MiuixTheme.colorScheme
     val resolvedContainer = containerColor ?: scheme.onSurface.copy(alpha = 0.06f)
     val resolvedContent = contentColor ?: scheme.onSurface
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(12.dp)
     val alpha = if (enabled) 1f else 0.42f
     Row(
         modifier = modifier
             .height(height)
             .clip(shape)
             .background(resolvedContainer.copy(alpha = resolvedContainer.alpha * alpha))
-            .border(0.8.dp, resolvedContent.copy(alpha = 0.10f * alpha), shape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.Center,
@@ -389,7 +274,7 @@ fun SoftButton(
 }
 
 @Composable
-fun GlassIconButton(
+fun RoundIconButton(
     icon: AppIcon,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -400,25 +285,15 @@ fun GlassIconButton(
     containerColor: Color? = null,
     shape: Shape = CircleShape,
 ) {
-    val dark = LocalIsDarkTheme.current
-    val resolvedTint = tint ?: MiuixTheme.colorScheme.onSurface
-    val container = containerColor ?: if (dark) {
-        Color.White.copy(alpha = 0.08f)
-    } else {
-        Color.White.copy(alpha = 0.72f)
-    }
-    val borderColor = if (dark) {
-        Color.White.copy(alpha = 0.14f)
-    } else {
-        Color(0xFFB6C6DD).copy(alpha = 0.35f)
-    }
+    val scheme = MiuixTheme.colorScheme
+    val resolvedTint = tint ?: scheme.onSurface
+    val container = containerColor ?: scheme.surfaceContainerHigh
     val alpha = if (enabled) 1f else 0.38f
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
             .background(container)
-            .border(0.8.dp, borderColor, shape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -432,7 +307,7 @@ fun GlassIconButton(
 }
 
 @Composable
-fun GradientIconButton(
+fun PrimaryIconButton(
     icon: AppIcon,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -440,26 +315,20 @@ fun GradientIconButton(
     size: Dp = 48.dp,
     iconSize: Dp = 20.dp,
 ) {
-    val disabledBrush = Brush.linearGradient(
-        listOf(Color(0xFF64748B).copy(alpha = 0.50f), Color(0xFF94A3B8).copy(alpha = 0.35f)),
-    )
+    val scheme = MiuixTheme.colorScheme
+    val container = if (enabled) scheme.primary else scheme.onSurface.copy(alpha = 0.12f)
+    val contentColor = if (enabled) scheme.onPrimary else scheme.onSurface.copy(alpha = 0.38f)
     Box(
         modifier = modifier
             .size(size)
-            .shadow(
-                elevation = if (enabled) 10.dp else 0.dp,
-                shape = CircleShape,
-                ambientColor = Color(0xFF2563EB).copy(alpha = 0.25f),
-                spotColor = Color(0xFF2563EB).copy(alpha = 0.30f),
-            )
             .clip(CircleShape)
-            .background(if (enabled) BrandGradient else disabledBrush)
+            .background(container)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Glyph(
             icon = icon,
-            tint = Color.White.copy(alpha = if (enabled) 1f else 0.7f),
+            tint = contentColor,
             size = iconSize,
             strokeWidth = 2.1.dp,
         )
@@ -482,8 +351,7 @@ fun IconBadge(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(container)
-            .border(0.8.dp, tint.copy(alpha = 0.18f), shape),
+            .background(container),
         contentAlignment = Alignment.Center,
     ) {
         Glyph(
@@ -508,22 +376,15 @@ fun SelectChip(
     val shape = RoundedCornerShape(50)
     val alpha = if (enabled) 1f else 0.42f
     val background = if (selected) {
-        scheme.primary.copy(alpha = 0.16f)
+        scheme.primary.copy(alpha = 0.14f)
     } else {
-        scheme.onSurface.copy(alpha = 0.055f)
+        scheme.onSurface.copy(alpha = 0.06f)
     }
     val foreground = if (selected) scheme.primary else scheme.onSurface
     Box(
         modifier = modifier
             .clip(shape)
             .background(background.copy(alpha = background.alpha * alpha))
-            .then(
-                if (selected) {
-                    Modifier.border(1.dp, scheme.primary.copy(alpha = 0.45f * alpha), shape)
-                } else {
-                    Modifier.border(0.7.dp, foreground.copy(alpha = 0.08f * alpha), shape)
-                },
-            )
             .clickable(enabled = enabled, onClick = onClick)
             .padding(
                 horizontal = if (compact) 10.dp else 13.dp,
@@ -533,7 +394,7 @@ fun SelectChip(
     ) {
         Text(
             text = label,
-            color = foreground.copy(alpha = foreground.alpha * alpha),
+            color = foreground.copy(alpha = if (enabled) 1f else 0.42f),
             fontSize = if (compact) 11.sp else 12.5.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
@@ -551,36 +412,26 @@ fun <T> SegmentedControl(
     enabled: Boolean = true,
 ) {
     val scheme = MiuixTheme.colorScheme
-    val dark = LocalIsDarkTheme.current
-    val trackShape = RoundedCornerShape(16.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(trackShape)
-            .background(scheme.onSurface.copy(alpha = if (dark) 0.07f else 0.05f))
-            .border(0.8.dp, scheme.onSurface.copy(alpha = 0.06f), trackShape)
+            .clip(RoundedCornerShape(14.dp))
+            .background(scheme.onSurface.copy(alpha = 0.05f))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         for (option in options) {
             val isSelected = option == selected
-            val itemShape = RoundedCornerShape(12.dp)
+            val itemShape = RoundedCornerShape(10.dp)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .clip(itemShape)
                     .background(
                         if (isSelected) {
-                            if (dark) Color.White.copy(alpha = 0.12f) else Color.White
+                            scheme.primary.copy(alpha = if (enabled) 1f else 0.5f)
                         } else {
                             Color.Transparent
-                        },
-                    )
-                    .then(
-                        if (isSelected) {
-                            Modifier.border(0.8.dp, scheme.primary.copy(alpha = 0.28f), itemShape)
-                        } else {
-                            Modifier
                         },
                     )
                     .clickable(enabled = enabled) { onSelect(option) }
@@ -589,7 +440,7 @@ fun <T> SegmentedControl(
             ) {
                 Text(
                     text = label(option),
-                    color = (if (isSelected) scheme.primary else scheme.onSurfaceVariantSummary)
+                    color = (if (isSelected) scheme.onPrimary else scheme.onSurfaceVariantSummary)
                         .copy(alpha = if (enabled) 1f else 0.5f),
                     fontSize = 12.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
@@ -670,6 +521,98 @@ fun InsetDivider(modifier: Modifier = Modifier) {
     )
 }
 
+@Composable
+fun BaudSelector(
+    label: String,
+    rate: Int,
+    options: List<Int>,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val scheme = MiuixTheme.colorScheme
+    val muted = scheme.onSurfaceVariantSummary
+    val shape = RoundedCornerShape(14.dp)
+    val alpha = if (enabled) 1f else 0.5f
+    var expanded by remember { mutableStateOf(false) }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .clip(shape)
+                .background(scheme.onSurface.copy(alpha = 0.055f * alpha))
+                .clickable(enabled = enabled) { expanded = !expanded }
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                color = muted.copy(alpha = muted.alpha * alpha),
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+            )
+            Text(
+                text = rate.toString(),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.Monospace,
+                color = scheme.onSurface.copy(alpha = alpha),
+                maxLines = 1,
+            )
+            Spacer(Modifier.width(4.dp))
+            Text("bps", fontSize = 10.5.sp, color = muted.copy(alpha = muted.alpha * alpha))
+            Spacer(Modifier.width(6.dp))
+            Glyph(
+                icon = if (expanded) AppIcon.CHEVRON_UP else AppIcon.CHEVRON_DOWN,
+                tint = muted.copy(alpha = muted.alpha * alpha),
+                size = 16.dp,
+                strokeWidth = 1.9.dp,
+            )
+        }
+        if (expanded && enabled) {
+            Spacer(Modifier.height(6.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(scheme.surfaceContainerHigh)
+                    .padding(4.dp),
+            ) {
+                for (option in options) {
+                    val selected = option == rate
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) scheme.primary.copy(alpha = 0.12f) else Color.Transparent)
+                            .clickable(enabled = enabled) {
+                                expanded = false
+                                onSelect(option)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = option.toString(),
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            fontFamily = FontFamily.Monospace,
+                            color = if (selected) scheme.primary else scheme.onSurface,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text("bps", fontSize = 10.5.sp, color = muted)
+                        if (selected) {
+                            Spacer(Modifier.width(8.dp))
+                            Glyph(icon = AppIcon.CHECK, tint = scheme.primary, size = 16.dp, strokeWidth = 2.0.dp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun ErrorNotice(
@@ -677,38 +620,29 @@ fun ErrorNotice(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val dark = LocalIsDarkTheme.current
     val scheme = MiuixTheme.colorScheme
-    val shape = RoundedCornerShape(18.dp)
-    val titleColor = if (dark) Color(0xFFFDA4AF) else Color(0xFFBE123C)
+    val shape = RoundedCornerShape(16.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(
-                elevation = 14.dp,
-                shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.22f),
-                spotColor = Color.Black.copy(alpha = 0.28f),
-            )
             .clip(shape)
-            .background(if (dark) Color(0xFF2B131B) else Color(0xFFFFF1F2))
-            .border(1.dp, AppColors.Rose.copy(alpha = 0.32f), shape)
+            .background(scheme.errorContainer)
             .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Glyph(icon = AppIcon.WARNING, tint = AppColors.Rose, size = 20.dp, strokeWidth = 1.9.dp)
+        Glyph(icon = AppIcon.WARNING, tint = scheme.error, size = 20.dp, strokeWidth = 1.9.dp)
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "操作失败",
-                color = titleColor,
+                color = scheme.error,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 text = error,
-                color = scheme.onSurface,
+                color = scheme.onErrorContainer,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
             )
@@ -722,7 +656,7 @@ fun ErrorNotice(
         ) {
             Glyph(
                 icon = AppIcon.CLOSE,
-                tint = scheme.onSurfaceVariantSummary,
+                tint = scheme.onErrorContainer,
                 size = 14.dp,
                 strokeWidth = 2.0.dp,
             )

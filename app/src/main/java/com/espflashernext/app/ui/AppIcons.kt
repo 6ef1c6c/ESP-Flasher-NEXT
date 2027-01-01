@@ -35,6 +35,7 @@ enum class AppIcon {
     CHECK,
     WARNING,
     CHEVRON_DOWN,
+    CHEVRON_UP,
     CHEVRON_RIGHT,
     STOP,
     SEND,
@@ -203,6 +204,8 @@ private fun DrawScope.drawIcon(icon: AppIcon, tint: Color, u: Float, stroke: Str
         }
 
         AppIcon.CHEVRON_DOWN -> poly(6.5f to 9.5f, 12f to 15f, 17.5f to 9.5f)
+
+        AppIcon.CHEVRON_UP -> poly(6.5f to 14.5f, 12f to 9f, 17.5f to 14.5f)
 
         AppIcon.CHEVRON_RIGHT -> poly(9.5f to 6.5f, 15f to 12f, 9.5f to 17.5f)
 

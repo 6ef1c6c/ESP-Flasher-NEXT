@@ -3,7 +3,6 @@ package com.espflashernext.app.ui
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,8 +20,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -122,7 +121,7 @@ private fun SerialConnectionCard(
         else -> "未连接"
     }
 
-    GlassCard(padding = PaddingValues(14.dp)) {
+    AppCard(padding = PaddingValues(14.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -146,7 +145,7 @@ private fun SerialConnectionCard(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = when {
-                        monitor.isOpen -> "${device?.driverName ?: "USB 串口"} · ${formatBaud(monitor.baudRate)}"
+                        monitor.isOpen -> "${device?.driverName ?: "USB 串口"} · ${monitor.baudRate} bps"
                         monitor.isOpening -> "正在打开串口…"
                         state.permissionPending -> "等待 USB 授权…"
                         device != null -> "${device.driverName} · ${device.vidPid}"
@@ -209,7 +208,7 @@ private fun SerialConnectionCard(
             }
 
             device == null -> {
-                GradientButton(
+                PrimaryButton(
                     text = "去刷写页选择设备",
                     icon = AppIcon.USB,
                     onClick = { viewModel.selectTab(AppTab.FLASH) },
@@ -220,7 +219,7 @@ private fun SerialConnectionCard(
 
             else -> {
                 val hasPermission = device?.hasPermission == true
-                GradientButton(
+                PrimaryButton(
                     text = if (hasPermission) "打开串口" else "授权并打开",
                     icon = AppIcon.TERMINAL,
                     onClick = viewModel::startMonitor,
@@ -238,21 +237,12 @@ private fun SerialConnectionCard(
 
         if (!compact) {
             Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                SerialBaudRates.forEach { rate ->
-                    SelectChip(
-                        label = formatBaud(rate),
-                        selected = monitor.baudRate == rate,
-                        onClick = { viewModel.setMonitorBaudRate(rate) },
-                        compact = true,
-                    )
-                }
-            }
+            BaudSelector(
+                label = "波特率",
+                rate = monitor.baudRate,
+                options = SerialBaudRates,
+                onSelect = { viewModel.setMonitorBaudRate(it) },
+            )
             if (!monitor.isOpen && !monitor.isOpening && device != null) {
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -297,7 +287,7 @@ private fun TerminalPanel(
 ) {
     val scheme = MiuixTheme.colorScheme
     val muted = scheme.onSurfaceVariantSummary
-    GlassPanel(
+    AppPanel(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
     ) {
@@ -399,7 +389,7 @@ private fun SerialSendBar(
         monitor.hexSend -> "输入 HEX，如 AA 55 01"
         else -> "输入要发送的数据…"
     }
-    GlassCard(padding = PaddingValues(12.dp)) {
+    AppCard(padding = PaddingValues(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -438,9 +428,13 @@ private fun SerialSendBar(
                 )
             }
             Spacer(Modifier.width(10.dp))
-            GradientIconButton(
+            PrimaryIconButton(
                 icon = AppIcon.SEND,
-                onClick = { viewModel.sendMonitorText(input) },
+                onClick = {
+                    if (viewModel.sendMonitorText(input)) {
+                        onClearInput()
+                    }
+                },
                 enabled = monitor.isOpen && (input.isNotEmpty() || monitor.sendNewline),
                 size = 48.dp,
                 iconSize = 20.dp,

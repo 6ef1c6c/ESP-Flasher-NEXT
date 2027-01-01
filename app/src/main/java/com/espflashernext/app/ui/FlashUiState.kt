@@ -75,7 +75,6 @@ data class FlashUiState(
     val monitor: SerialMonitorState = SerialMonitorState(),
     val selectedTab: AppTab = AppTab.FLASH,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
-    val glassEffects: Boolean = true,
     val keepScreenOn: Boolean = true,
 ) {
     val isConnected: Boolean get() = status == ConnectionStatus.CONNECTED

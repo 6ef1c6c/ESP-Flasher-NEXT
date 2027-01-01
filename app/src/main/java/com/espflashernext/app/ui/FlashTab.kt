@@ -106,7 +106,7 @@ private fun ConnectionHero(state: FlashUiState, viewModel: FlashViewModel) {
     }
     var devicesExpanded by remember { mutableStateOf(false) }
 
-    GlassCard(padding = PaddingValues(18.dp)) {
+    AppCard(padding = PaddingValues(18.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconBadge(
                 icon = if (connected) AppIcon.CHIP else AppIcon.USB,
@@ -131,9 +131,9 @@ private fun ConnectionHero(state: FlashUiState, viewModel: FlashViewModel) {
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = when {
-                        connected && chip != null -> "${chip.transportName} · ${formatBaud(chip.baudRate)}"
+                        connected && chip != null -> "${chip.transportName} · ${chip.baudRate} bps"
                         device != null -> "${device.driverName} · ${device.vidPid}"
-                        else -> "通过 USB OTG 连接 ESP32 / ESP8266"
+                        else -> "通过 USB OTG 连接 ESP32 系列开发板"
                     },
                     fontSize = 11.sp,
                     color = muted,
@@ -179,7 +179,7 @@ private fun ConnectionHero(state: FlashUiState, viewModel: FlashViewModel) {
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                GradientButton(
+                PrimaryButton(
                     text = "重新扫描设备",
                     icon = AppIcon.REFRESH,
                     onClick = viewModel::refreshDevices,
@@ -202,38 +202,14 @@ private fun ConnectionHero(state: FlashUiState, viewModel: FlashViewModel) {
                         )
                         MetaTile(
                             label = "连接速率",
-                            value = formatBaud(activeChip.baudRate),
+                            value = "${activeChip.baudRate} bps",
                             modifier = Modifier.weight(1f),
                         )
                         MetaTile(
                             label = "校验",
-                            value = when {
-                                activeChip.name == "ESP8266" -> "跳过"
-                                state.verify -> "MD5"
-                                else -> "关闭"
-                            },
+                            value = if (state.verify) "MD5" else "关闭",
                             modifier = Modifier.weight(1f),
                         )
-                    }
-                    if (activeChip.name == "ESP8266") {
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(AppColors.Cyan.copy(alpha = 0.10f))
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Glyph(icon = AppIcon.INFO, tint = AppColors.Cyan, size = 16.dp, strokeWidth = 2.0.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "ESP8266 启动日志通常为 74880；ROM 不支持 MD5，将自动跳过校验。",
-                                fontSize = 11.sp,
-                                color = scheme.onSurface,
-                                lineHeight = 15.sp,
-                            )
-                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -288,7 +264,7 @@ private fun ConnectionHero(state: FlashUiState, viewModel: FlashViewModel) {
 
             else -> {
                 val hasPermission = device?.hasPermission == true
-                GradientButton(
+                PrimaryButton(
                     text = if (hasPermission) "连接设备" else "授权并连接",
                     icon = AppIcon.BOLT,
                     onClick = {
@@ -421,7 +397,7 @@ private fun FirmwareSection(
     val scheme = MiuixTheme.colorScheme
     val muted = scheme.onSurfaceVariantSummary
     val total = firmware.sumOf { it.size.toLong() }
-    GlassCard(padding = PaddingValues(18.dp)) {
+    AppCard(padding = PaddingValues(18.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -626,7 +602,7 @@ private fun FlashOptionsSection(state: FlashUiState, viewModel: FlashViewModel) 
     val scheme = MiuixTheme.colorScheme
     val muted = scheme.onSurfaceVariantSummary
     val enabled = !state.isFlashing
-    GlassCard(padding = PaddingValues(18.dp)) {
+    AppCard(padding = PaddingValues(18.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -654,10 +630,10 @@ private fun FlashOptionsSection(state: FlashUiState, viewModel: FlashViewModel) 
             }
         }
         Spacer(Modifier.height(14.dp))
-        SegmentedControl(
+        BaudSelector(
+            label = "刷写波特率",
+            rate = state.baudRate,
             options = FlashBaudRates,
-            selected = state.baudRate,
-            label = { formatBaud(it) },
             onSelect = viewModel::setBaudRate,
             enabled = enabled,
         )
@@ -724,7 +700,7 @@ private fun FlashActionSection(state: FlashUiState, viewModel: FlashViewModel) {
     if (state.isFlashing) {
         val progress = state.progress
         val percent = (progress?.percent ?: 0f).coerceIn(0f, 1f)
-        GlassCard(padding = PaddingValues(18.dp)) {
+        AppCard(padding = PaddingValues(18.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -785,8 +761,8 @@ private fun FlashActionSection(state: FlashUiState, viewModel: FlashViewModel) {
         }
     } else {
         val total = state.firmware.sumOf { it.size.toLong() }
-        GlassCard(padding = PaddingValues(18.dp)) {
-            GradientButton(
+        AppCard(padding = PaddingValues(18.dp)) {
+            PrimaryButton(
                 text = when {
                     state.firmware.isEmpty() && !state.isConnected -> "连接设备并添加固件"
                     state.firmware.isEmpty() -> "请先添加固件"
@@ -802,7 +778,7 @@ private fun FlashActionSection(state: FlashUiState, viewModel: FlashViewModel) {
             Spacer(Modifier.height(10.dp))
             Text(
                 text = if (state.canFlash) {
-                    "将写入 ${state.firmware.size} 个文件 · ${formatByteSize(total)} · ${formatBaud(state.baudRate)}"
+                    "将写入 ${state.firmware.size} 个文件 · ${formatByteSize(total)} · ${state.baudRate} bps"
                 } else {
                     "连接设备并添加至少一个固件后即可开始刷写。"
                 },
@@ -822,7 +798,7 @@ private fun RecentLogSection(logs: List<LogEntry>, onClear: () -> Unit) {
     val muted = scheme.onSurfaceVariantSummary
     var expanded by remember { mutableStateOf(false) }
     val visibleLogs = if (expanded) logs.takeLast(40) else logs.takeLast(4)
-    GlassCard(padding = PaddingValues(18.dp)) {
+    AppCard(padding = PaddingValues(18.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,22 +47,7 @@ fun SettingsTabContent(
             SectionLabel(icon = AppIcon.BOLT, text = "刷写")
         }
         item {
-            GlassCard(padding = PaddingValues(18.dp)) {
-                Text(
-                    text = "默认串口速度",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = scheme.onSurface,
-                )
-                Spacer(Modifier.height(8.dp))
-                SegmentedControl(
-                    options = FlashBaudRates,
-                    selected = state.baudRate,
-                    label = { formatBaud(it) },
-                    onSelect = viewModel::setBaudRate,
-                    enabled = !state.isFlashing,
-                )
-                InsetDivider()
+            AppCard(padding = PaddingValues(18.dp)) {
                 SettingSwitchRow(
                     title = "MD5 校验",
                     summary = "写入完成后由芯片计算并比对 Flash 的 MD5",
@@ -87,29 +70,7 @@ fun SettingsTabContent(
             SectionLabel(icon = AppIcon.TERMINAL, text = "串口")
         }
         item {
-            GlassCard(padding = PaddingValues(18.dp)) {
-                Text(
-                    text = "默认波特率",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = scheme.onSurface,
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    SerialBaudRates.forEach { rate ->
-                        SelectChip(
-                            label = formatBaud(rate),
-                            selected = state.monitor.baudRate == rate,
-                            onClick = { viewModel.setMonitorBaudRate(rate) },
-                        )
-                    }
-                }
-                InsetDivider()
+            AppCard(padding = PaddingValues(18.dp)) {
                 SettingSwitchRow(
                     title = "HEX 发送",
                     summary = "发送十六进制字节，例如 AA 55 01",
@@ -144,7 +105,7 @@ fun SettingsTabContent(
             SectionLabel(icon = AppIcon.SPARKLE, text = "外观与体验")
         }
         item {
-            GlassCard(padding = PaddingValues(18.dp)) {
+            AppCard(padding = PaddingValues(18.dp)) {
                 Text(
                     text = "主题",
                     fontSize = 13.sp,
@@ -166,13 +127,6 @@ fun SettingsTabContent(
                 )
                 InsetDivider()
                 SettingSwitchRow(
-                    title = "液态玻璃效果",
-                    summary = "半透明玻璃卡片、渐变光晕和悬浮底栏",
-                    checked = state.glassEffects,
-                    onCheckedChange = viewModel::setGlassEffects,
-                )
-                InsetDivider()
-                SettingSwitchRow(
                     title = "刷写时保持屏幕常亮",
                     summary = "避免刷写过程中屏幕自动熄灭",
                     checked = state.keepScreenOn,
@@ -185,7 +139,7 @@ fun SettingsTabContent(
             SectionLabel(icon = AppIcon.DOCUMENT, text = "日志")
         }
         item {
-            GlassCard(padding = PaddingValues(18.dp)) {
+            AppCard(padding = PaddingValues(18.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,

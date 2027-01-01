@@ -10,14 +10,6 @@ data class EspChip(
     val extendedFlashParams: Boolean = true,
 ) {
     companion object {
-        val ESP8266 = EspChip(
-            name = "ESP8266",
-            chipId = -1,
-            magic = 0xFFF0C101L,
-            supportsMd5 = false,
-            supportsBaudChange = true,
-            extendedFlashParams = false,
-        )
         private val ESP32 = EspChip("ESP32", 0, 0x00F01D83L, extendedFlashParams = false)
         private val ESP32_S2 = EspChip("ESP32-S2", 2, 0x000007C6L)
         private val ESP32_S3 = EspChip("ESP32-S3", 9)
@@ -32,7 +24,7 @@ data class EspChip(
         private val ESP32_S31 = EspChip("ESP32-S31", 32)
 
         private val all = listOf(
-            ESP8266, ESP32, ESP32_S2, ESP32_S3, ESP32_C2, ESP32_C3, ESP32_C5,
+            ESP32, ESP32_S2, ESP32_S3, ESP32_C2, ESP32_C3, ESP32_C5,
             ESP32_C6, ESP32_C61, ESP32_H2, ESP32_H21, ESP32_P4, ESP32_S31,
         )
 

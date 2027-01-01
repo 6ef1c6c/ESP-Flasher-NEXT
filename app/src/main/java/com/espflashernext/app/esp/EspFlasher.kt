@@ -120,7 +120,7 @@ class EspFlasher(
             }
         }
 
-        configureFlash(target, images)
+        configureFlash(images)
 
         val total = images.sumOf { it.data.size.toLong() }
         var written = 0L
@@ -197,13 +197,7 @@ class EspFlasher(
         }
     }
 
-    private fun configureFlash(target: EspChip, images: List<FlashImage>) {
-        if (target == EspChip.ESP8266) {
-            // ESP8266's ROM uses FLASH_BEGIN(0, 0) as the "attach flash" operation.
-            flashBegin(0, 0, 0, FLASH_WRITE_SIZE_ROM)
-            return
-        }
-
+    private fun configureFlash(images: List<FlashImage>) {
         logger("配置 SPI Flash…")
         command(
             op = ESP_SPI_ATTACH,
@@ -252,11 +246,7 @@ class EspFlasher(
         image.data.copyInto(padded, 0, 0, image.data.size)
 
         val blocks = paddedSize / blockSize
-        val eraseSize = if (target == EspChip.ESP8266) {
-            esp8266EraseSize(image.offset, image.data.size)
-        } else {
-            roundUp(image.data.size, FLASH_SECTOR_SIZE).toLong()
-        }
+        val eraseSize = roundUp(image.data.size, FLASH_SECTOR_SIZE).toLong()
         flashBegin(eraseSize, image.offset, blocks, blockSize)
 
         for (sequence in 0 until blocks) {
@@ -278,10 +268,8 @@ class EspFlasher(
             )
         }
 
-        if (target != EspChip.ESP8266) {
-            // Leave the ROM in download mode while the MD5 is calculated.
-            flashEnd(stayInBootloader = true)
-        }
+        // Leave the ROM in download mode while the MD5 is calculated.
+        flashEnd(stayInBootloader = true)
 
         if (verify) {
             if (!target.supportsMd5) {
@@ -535,20 +523,6 @@ class EspFlasher(
         sleep(100)
         transport.setDtr(false)
         transport.setRts(false)
-    }
-
-    private fun esp8266EraseSize(offset: Long, size: Int): Long {
-        val sectorSize = FLASH_SECTOR_SIZE.toLong()
-        val sectorsPerBlock = 16L
-        val sectors = (size + sectorSize - 1) / sectorSize
-        val startSector = offset / sectorSize
-        var headSectors = sectorsPerBlock - startSector % sectorsPerBlock
-        if (headSectors > sectors) headSectors = sectors
-        return if (sectors < 2 * headSectors) {
-            (sectors + 1) / 2 * sectorSize
-        } else {
-            (sectors - headSectors) * sectorSize
-        }
     }
 
     private fun validateImages(images: List<FlashImage>) {

@@ -56,7 +56,6 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
         private const val KEY_AUTO_SCROLL = "auto_scroll"
         private const val KEY_MONITOR_RESET = "monitor_reset"
         private const val KEY_THEME = "theme"
-        private const val KEY_GLASS = "glass"
         private const val KEY_KEEP_SCREEN = "keep_screen"
     }
 
@@ -78,7 +77,6 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
             themeMode = runCatching {
                 AppThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: AppThemeMode.SYSTEM.name)
             }.getOrDefault(AppThemeMode.SYSTEM),
-            glassEffects = prefs.getBoolean(KEY_GLASS, true),
             keepScreenOn = prefs.getBoolean(KEY_KEEP_SCREEN, true),
             monitor = SerialMonitorState(
                 baudRate = prefs.getInt(KEY_MONITOR_BAUD, 115_200),
@@ -413,11 +411,6 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit().putString(KEY_THEME, mode.name).apply()
     }
 
-    fun setGlassEffects(enabled: Boolean) {
-        _uiState.update { it.copy(glassEffects = enabled) }
-        prefs.edit().putBoolean(KEY_GLASS, enabled).apply()
-    }
-
     fun setKeepScreenOn(enabled: Boolean) {
         _uiState.update { it.copy(keepScreenOn = enabled) }
         prefs.edit().putBoolean(KEY_KEEP_SCREEN, enabled).apply()
@@ -650,16 +643,16 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
         updateMonitor { it.copy(text = "", receivedBytes = 0) }
     }
 
-    fun sendMonitorText(input: String) {
+    fun sendMonitorText(input: String): Boolean {
         val monitor = _uiState.value.monitor
         if (!monitor.isOpen) {
             updateMonitor { it.copy(error = "请先打开串口") }
-            return
+            return false
         }
         val currentTransport = monitorTransport
         if (currentTransport == null) {
             updateMonitor { it.copy(error = "串口尚未打开") }
-            return
+            return false
         }
 
         val data = try {
@@ -671,9 +664,9 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
             if (monitor.sendNewline) payload + byteArrayOf(0x0D, 0x0A) else payload
         } catch (e: IllegalArgumentException) {
             updateMonitor { it.copy(error = e.message ?: "发送内容格式错误") }
-            return
+            return false
         }
-        if (data.isEmpty()) return
+        if (data.isEmpty()) return false
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -691,6 +684,7 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
                 updateMonitor { it.copy(error = message) }
             }
         }
+        return true
     }
 
     private fun updateMonitor(transform: (SerialMonitorState) -> SerialMonitorState) {
