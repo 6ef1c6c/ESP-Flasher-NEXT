@@ -40,7 +40,6 @@ import com.espflashernext.app.firmware.FirmwareFile
 import com.espflashernext.app.firmware.OffsetParser
 import com.espflashernext.app.firmware.formatByteSize
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -116,6 +115,11 @@ private fun ConnectionHero(state: FlashUiState, viewModel: FlashViewModel) {
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
+                val detailText = when {
+                    connected && chip != null -> "${chip.transportName} · ${chip.baudRate} bps"
+                    device != null -> "${device.driverName} · ${device.vidPid}"
+                    else -> null
+                }
                 Text(
                     text = when {
                         connected && chip != null -> chip.name
@@ -128,19 +132,17 @@ private fun ConnectionHero(state: FlashUiState, viewModel: FlashViewModel) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = when {
-                        connected && chip != null -> "${chip.transportName} · ${chip.baudRate} bps"
-                        device != null -> "${device.driverName} · ${device.vidPid}"
-                        else -> "通过 USB OTG 连接 ESP32 系列开发板"
-                    },
-                    fontSize = 11.sp,
-                    color = muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    fontFamily = FontFamily.Monospace,
-                )
+                if (detailText != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = detailText,
+                        fontSize = 11.sp,
+                        color = muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
             }
             Spacer(Modifier.width(8.dp))
             StatusPill(text = statusText, color = statusColor)
@@ -623,7 +625,7 @@ private fun FlashOptionsSection(state: FlashUiState, viewModel: FlashViewModel) 
                 )
                 Spacer(Modifier.height(1.dp))
                 Text(
-                    text = "波特率、校验与复位方式",
+                    text = "选择刷写时的串口速度",
                     fontSize = 11.sp,
                     color = muted,
                 )
@@ -635,59 +637,6 @@ private fun FlashOptionsSection(state: FlashUiState, viewModel: FlashViewModel) 
             rate = state.baudRate,
             options = FlashBaudRates,
             onSelect = viewModel::setBaudRate,
-            enabled = enabled,
-        )
-        Spacer(Modifier.height(14.dp))
-        CompactSwitchRow(
-            title = "MD5 校验",
-            summary = "写入后由芯片计算并比对 Flash 内容的 MD5",
-            checked = state.verify,
-            enabled = enabled,
-            onCheckedChange = viewModel::setVerify,
-        )
-        Spacer(Modifier.height(12.dp))
-        CompactSwitchRow(
-            title = "自动复位",
-            summary = "连接时通过 DTR/RTS 自动进入下载模式",
-            checked = state.autoReset,
-            enabled = enabled,
-            onCheckedChange = viewModel::setAutoReset,
-        )
-    }
-}
-
-@Composable
-private fun CompactSwitchRow(
-    title: String,
-    summary: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    val scheme = MiuixTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = scheme.onSurface,
-            )
-            Spacer(Modifier.height(1.dp))
-            Text(
-                text = summary,
-                fontSize = 11.sp,
-                color = scheme.onSurfaceVariantSummary,
-                lineHeight = 15.sp,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
             enabled = enabled,
         )
     }

@@ -23,7 +23,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -92,17 +91,6 @@ fun AboutTabContent(innerPadding: PaddingValues) {
         }
 
         item {
-            SectionLabel(icon = AppIcon.SPARKLE, text = "技术栈")
-        }
-        item {
-            AppCard(padding = PaddingValues(18.dp)) {
-                TechRow("界面框架", "Miuix 0.9.4")
-                TechRow("串口驱动", "usb-serial-for-android")
-                TechRow("UI 引擎", "Jetpack Compose")
-            }
-        }
-
-        item {
             AppCard(padding = PaddingValues(18.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -125,8 +113,7 @@ fun AboutTabContent(innerPadding: PaddingValues) {
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "刷写固件存在风险。请确认芯片型号、固件文件与写入偏移，并保证供电稳定。" +
-                                "本项目与 Espressif Systems、小米公司均无隶属关系。",
+                            text = "刷写固件存在风险。请确认芯片型号、固件文件与写入偏移，并保证供电稳定。",
                             fontSize = 11.5.sp,
                             lineHeight = 17.sp,
                             color = muted,
@@ -167,7 +154,7 @@ private fun BrandHero(version: String) {
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    text = "Android 上的 ESP32 系列固件刷写工具",
+                    text = "Android 上的 ESP32 开发板工具箱",
                     fontSize = 11.5.sp,
                     color = muted,
                     lineHeight = 16.sp,
@@ -175,11 +162,7 @@ private fun BrandHero(version: String) {
             }
         }
         Spacer(Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            HeroPill("版本 $version")
-            Spacer(Modifier.width(8.dp))
-            HeroPill("USB OTG · 免 root")
-        }
+        HeroPill("版本 $version")
     }
 }
 
@@ -261,31 +244,4 @@ private fun LinkDivider() {
             .height(1.dp)
             .background(MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)),
     )
-}
-
-@Composable
-private fun TechRow(label: String, value: String) {
-    val scheme = MiuixTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            color = scheme.onSurfaceVariantSummary,
-            modifier = Modifier.width(76.dp),
-        )
-        Text(
-            text = value,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            fontFamily = FontFamily.Monospace,
-            color = scheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
 }

@@ -88,7 +88,6 @@ fun EspFlasherScreen(viewModel: FlashViewModel) {
                     AppHeader(
                         tab = state.selectedTab,
                         monitorHasData = state.monitor.text.isNotEmpty() || state.monitor.receivedBytes > 0,
-                        onRefresh = viewModel::refreshDevices,
                         onClearMonitor = viewModel::clearMonitorText,
                     )
                 },
@@ -135,7 +134,6 @@ fun EspFlasherScreen(viewModel: FlashViewModel) {
 private fun AppHeader(
     tab: AppTab,
     monitorHasData: Boolean,
-    onRefresh: () -> Unit,
     onClearMonitor: () -> Unit,
 ) {
     val title = when (tab) {
@@ -144,11 +142,11 @@ private fun AppHeader(
         AppTab.SETTINGS -> "设置"
         AppTab.ABOUT -> "关于"
     }
-    val subtitle = when (tab) {
-        AppTab.FLASH -> "USB OTG · 免 root · ESP32 系列"
+    val subtitle: String? = when (tab) {
+        AppTab.FLASH -> null
         AppTab.MONITOR -> "实时收发 · 调试日志"
         AppTab.SETTINGS -> "刷写、串口与界面偏好"
-        AppTab.ABOUT -> "版本、开源许可与反馈"
+        AppTab.ABOUT -> null
     }
     Row(
         modifier = Modifier
@@ -165,27 +163,22 @@ private fun AppHeader(
                 color = MiuixTheme.colorScheme.onBackground,
                 maxLines = 1,
             )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                fontSize = 12.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-            )
+            if (subtitle != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                )
+            }
         }
-        when (tab) {
-            AppTab.FLASH -> RoundIconButton(
-                icon = AppIcon.REFRESH,
-                onClick = onRefresh,
-            )
-
-            AppTab.MONITOR -> RoundIconButton(
+        if (tab == AppTab.MONITOR) {
+            RoundIconButton(
                 icon = AppIcon.TRASH,
                 onClick = onClearMonitor,
                 enabled = monitorHasData,
             )
-
-            else -> Unit
         }
     }
 }
