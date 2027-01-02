@@ -4,21 +4,21 @@ on:
   workflow_dispatch:
     inputs:
       build_type:
-        description: "Build type: debug, release, or both"
+        description: "构建类型"
         required: true
-        default: debug
+        default: "调试版"
         type: choice
         options:
-          - debug
-          - release
-          - both
+          - "调试版"
+          - "发布版"
+          - "两者都构建"
       version_name:
-        description: "Optional versionName override, for example 0.1.1"
+        description: "版本名称（可选，例如 0.1.1）"
         required: false
         default: ""
         type: string
       version_code:
-        description: "Optional versionCode override, must be an integer"
+        description: "版本号（可选，必须是整数）"
         required: false
         default: ""
         type: string
@@ -46,9 +46,6 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
-
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
@@ -67,16 +64,16 @@ jobs:
             VERSION_CODE="${{ github.run_number }}"
           fi
           if [[ ! "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
-            echo "version_code must be a non-negative integer: $VERSION_CODE" >&2
+            echo "版本号必须是非负整数: $VERSION_CODE" >&2
             exit 1
           fi
 
           TASKS=()
           case "$BUILD_TYPE" in
-            debug) TASKS+=(":app:assembleDebug") ;;
-            release) TASKS+=(":app:assembleRelease") ;;
-            both) TASKS+=(":app:assembleDebug" ":app:assembleRelease") ;;
-            *) echo "Unknown build type: $BUILD_TYPE" >&2; exit 1 ;;
+            debug|调试版) TASKS+=(":app:assembleDebug") ;;
+            release|发布版) TASKS+=(":app:assembleRelease") ;;
+            both|两者都构建) TASKS+=(":app:assembleDebug" ":app:assembleRelease") ;;
+            *) echo "未知的构建类型: $BUILD_TYPE" >&2; exit 1 ;;
           esac
 
           PROPS=()
@@ -104,11 +101,11 @@ jobs:
           VERSION_CODE: ${{ inputs.version_code != '' && inputs.version_code || github.run_number }}
         run: |
           {
-            echo "## Android Build"
+            echo "## Android 构建"
             echo
-            echo "- Build type: \`${{ inputs.build_type }}\`"
-            echo "- Version name: \`${VERSION_NAME:-default}\`"
-            echo "- Version code: \`${VERSION_CODE:-default}\`"
+            echo "- 构建类型: \`${{ inputs.build_type }}\`"
+            echo "- 版本名称: \`${VERSION_NAME:-默认}\`"
+            echo "- 版本号: \`${VERSION_CODE:-默认}\`"
             echo
             echo "### APK files"
             for apk in artifacts/*.apk; do

@@ -310,6 +310,10 @@ class EspFlasher(
         val blocks = ((flashSize + FLASH_WRITE_SIZE_ROM - 1) / FLASH_WRITE_SIZE_ROM).toInt()
         flashBegin(flashSize, 0, blocks, FLASH_WRITE_SIZE_ROM)
         checkCancelled()
+        // Reset the ROM flash-download state (zero data blocks pending) before leaving flash mode;
+        // otherwise FLASH_END is rejected with a flash error after an erase-only FLASH_BEGIN.
+        flashBegin(0, 0, 0, FLASH_WRITE_SIZE_ROM)
+        checkCancelled()
         try {
             flashEnd(stayInBootloader = true)
         } catch (e: EspCancelledException) {
@@ -317,7 +321,7 @@ class EspFlasher(
         } catch (e: Exception) {
             logger("离开刷写模式未确认：${e.message ?: e.javaClass.simpleName}")
         }
-        logger("Flash 已全部擦除")
+        logger("Flash 已全部擦除，设备保持在下载模式")
     }
 
     /**
