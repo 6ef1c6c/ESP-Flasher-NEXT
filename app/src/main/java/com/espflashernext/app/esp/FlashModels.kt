@@ -20,6 +20,15 @@ data class FlashProgress(
     val detail: String = "",
 )
 
+/** Information read from the connected chip over the ROM loader. */
+data class ChipInfo(
+    val chipName: String,
+    val chipId: Int,
+    val mac: String?,
+    val flashId: Long?,
+    val flashSize: Long?,
+)
+
 enum class ResetMode {
     DEFAULT,
     USB_RESET,

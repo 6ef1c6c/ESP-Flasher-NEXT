@@ -35,10 +35,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.unit.sp
 import com.espflashernext.app.firmware.FirmwareFile
 import com.espflashernext.app.firmware.OffsetParser
 import com.espflashernext.app.firmware.formatByteSize
+import java.util.Locale
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -60,10 +62,15 @@ fun FlashTabContent(
         item {
             ConnectionHero(state = state, viewModel = viewModel)
         }
+        if (state.isConnected) {
+            item {
+                ChipToolsSection(state = state, viewModel = viewModel)
+            }
+        }
         item {
             FirmwareSection(
                 firmware = state.firmware,
-                enabled = !state.isFlashing,
+                enabled = !state.isBusy,
                 onAdd = onAddFirmware,
                 onRemove = viewModel::removeFirmware,
                 onOffsetChange = viewModel::updateOffset,
@@ -223,7 +230,7 @@ private fun ConnectionHero(state: FlashUiState, viewModel: FlashViewModel) {
                         text = "重启设备",
                         icon = AppIcon.REFRESH,
                         onClick = viewModel::rebootDevice,
-                        enabled = !state.isFlashing,
+                        enabled = !state.isBusy,
                         modifier = Modifier.weight(1f),
                         height = 44.dp,
                     )
@@ -231,7 +238,7 @@ private fun ConnectionHero(state: FlashUiState, viewModel: FlashViewModel) {
                         text = "断开连接",
                         icon = AppIcon.CLOSE,
                         onClick = viewModel::disconnect,
-                        enabled = !state.isFlashing,
+                        enabled = !state.isBusy,
                         modifier = Modifier.weight(1f),
                         height = 44.dp,
                         containerColor = AppColors.Rose.copy(alpha = 0.10f),
@@ -274,7 +281,7 @@ private fun ConnectionHero(state: FlashUiState, viewModel: FlashViewModel) {
                             if (hasPermission) viewModel.connect(device) else viewModel.requestPermission(device)
                         }
                     },
-                    enabled = !state.isFlashing,
+                    enabled = !state.isBusy,
                     modifier = Modifier.fillMaxWidth(),
                     height = 48.dp,
                 )
@@ -295,7 +302,7 @@ private fun ConnectionHero(state: FlashUiState, viewModel: FlashViewModel) {
                 text = if (devicesExpanded) "收起设备列表" else "切换设备 · 共 ${state.devices.size} 个",
                 icon = AppIcon.USB,
                 onClick = { devicesExpanded = !devicesExpanded },
-                enabled = !state.isFlashing && !pending,
+                enabled = !state.isBusy && !pending,
                 modifier = Modifier.fillMaxWidth(),
                 height = 38.dp,
                 containerColor = scheme.onSurface.copy(alpha = 0.045f),
@@ -319,7 +326,7 @@ private fun ConnectionHero(state: FlashUiState, viewModel: FlashViewModel) {
                                 .background(
                                     if (selected) scheme.primary.copy(alpha = 0.12f) else Color.Transparent,
                                 )
-                                .clickable(enabled = !state.isFlashing && !pending) {
+                                .clickable(enabled = !state.isBusy && !pending) {
                                     devicesExpanded = false
                                     viewModel.selectDevice(candidate)
                                 }
@@ -384,6 +391,218 @@ private fun MetaTile(label: String, value: String, modifier: Modifier = Modifier
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun ChipToolsSection(state: FlashUiState, viewModel: FlashViewModel) {
+    val scheme = MiuixTheme.colorScheme
+    val muted = scheme.onSurfaceVariantSummary
+    var showEraseDialog by remember { mutableStateOf(false) }
+    AppCard(padding = PaddingValues(18.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBadge(
+                icon = AppIcon.CHIP,
+                tint = scheme.primary,
+                size = 38.dp,
+                iconSize = 20.dp,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "芯片工具",
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                )
+                Spacer(Modifier.height(1.dp))
+                Text(
+                    text = "读取芯片信息或清空整片 Flash",
+                    fontSize = 11.sp,
+                    color = muted,
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SoftButton(
+                text = if (state.isReadingChipInfo) "读取中…" else "读取芯片信息",
+                icon = AppIcon.CHIP,
+                onClick = viewModel::readChipInfo,
+                enabled = !state.isBusy,
+                modifier = Modifier.weight(1f),
+                height = 44.dp,
+                containerColor = scheme.primary.copy(alpha = 0.10f),
+                contentColor = scheme.primary,
+            )
+            SoftButton(
+                text = if (state.isErasing) "擦除中…" else "擦除芯片",
+                icon = AppIcon.TRASH,
+                onClick = { showEraseDialog = true },
+                enabled = !state.isBusy,
+                modifier = Modifier.weight(1f),
+                height = 44.dp,
+                containerColor = AppColors.Rose.copy(alpha = 0.10f),
+                contentColor = AppColors.Rose,
+            )
+        }
+        if (state.isReadingChipInfo) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "正在读取芯片信息…",
+                fontSize = 11.5.sp,
+                color = muted,
+            )
+        }
+        if (state.isErasing) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = state.eraseStage ?: "正在擦除 Flash…",
+                fontSize = 11.5.sp,
+                color = muted,
+            )
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = null,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        state.chipInfo?.let { info ->
+            Spacer(Modifier.height(14.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(scheme.onSurface.copy(alpha = 0.04f))
+                    .padding(12.dp),
+            ) {
+                ChipInfoRow(label = "芯片型号", value = info.chipName)
+                ChipInfoRow(label = "MAC 地址", value = info.mac ?: "未知")
+                ChipInfoRow(
+                    label = "Chip ID",
+                    value = if (info.chipId >= 0) info.chipId.toString() else "—",
+                )
+                ChipInfoRow(
+                    label = "Flash ID",
+                    value = info.flashId?.let { "0x%06X".format(Locale.US, it) } ?: "未知",
+                )
+                ChipInfoRow(
+                    label = "Flash 容量",
+                    value = info.flashSize?.let { formatFlashSize(it) } ?: "未知",
+                )
+            }
+        }
+    }
+    if (showEraseDialog) {
+        EraseConfirmDialog(
+            onConfirm = {
+                showEraseDialog = false
+                viewModel.eraseChip()
+            },
+            onDismiss = { showEraseDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun ChipInfoRow(label: String, value: String) {
+    val scheme = MiuixTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.5.sp,
+            color = scheme.onSurfaceVariantSummary,
+            modifier = Modifier.width(78.dp),
+        )
+        Text(
+            text = value,
+            fontSize = 12.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Medium,
+            color = scheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+private fun formatFlashSize(bytes: Long): String = when {
+    bytes >= 1024 * 1024 -> "${bytes / (1024 * 1024)} MB"
+    bytes >= 1024 -> "${bytes / 1024} KB"
+    else -> "$bytes B"
+}
+
+@Composable
+private fun EraseConfirmDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val scheme = MiuixTheme.colorScheme
+    Dialog(onDismissRequest = onDismiss) {
+        AppPanel(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            backgroundColor = scheme.surfaceContainerHigh,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge(
+                        icon = AppIcon.WARNING,
+                        tint = AppColors.Rose,
+                        size = 38.dp,
+                        iconSize = 20.dp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "擦除整个芯片",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.onSurface,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "此操作会清空 Flash 中的全部数据（包括 bootloader、分区表和固件），且无法恢复。\n擦除完成后设备会停留在下载模式，需要重新刷写固件才能启动。",
+                    fontSize = 12.5.sp,
+                    color = scheme.onSurfaceVariantSummary,
+                    lineHeight = 18.sp,
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SoftButton(
+                        text = "取消",
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                        height = 44.dp,
+                    )
+                    SoftButton(
+                        text = "确认擦除",
+                        icon = AppIcon.TRASH,
+                        onClick = onConfirm,
+                        modifier = Modifier.weight(1f),
+                        height = 44.dp,
+                        containerColor = AppColors.Rose,
+                        contentColor = Color.White,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -603,7 +822,7 @@ private fun FirmwareRow(
 private fun FlashOptionsSection(state: FlashUiState, viewModel: FlashViewModel) {
     val scheme = MiuixTheme.colorScheme
     val muted = scheme.onSurfaceVariantSummary
-    val enabled = !state.isFlashing
+    val enabled = !state.isBusy
     AppCard(padding = PaddingValues(18.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -713,6 +932,8 @@ private fun FlashActionSection(state: FlashUiState, viewModel: FlashViewModel) {
         AppCard(padding = PaddingValues(18.dp)) {
             PrimaryButton(
                 text = when {
+                    state.isErasing -> "正在擦除芯片…"
+                    state.isReadingChipInfo -> "正在读取芯片信息…"
                     state.firmware.isEmpty() && !state.isConnected -> "连接设备并添加固件"
                     state.firmware.isEmpty() -> "请先添加固件"
                     !state.isConnected -> "请先连接设备"
@@ -726,10 +947,12 @@ private fun FlashActionSection(state: FlashUiState, viewModel: FlashViewModel) {
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                text = if (state.canFlash) {
-                    "将写入 ${state.firmware.size} 个文件 · ${formatByteSize(total)} · ${state.baudRate} bps"
-                } else {
-                    "连接设备并添加至少一个固件后即可开始刷写。"
+                text = when {
+                    state.isErasing -> "请等待 Flash 擦除完成，期间不要断开设备。"
+                    state.isReadingChipInfo -> "正在读取芯片信息，请稍候。"
+                    state.canFlash ->
+                        "将写入 ${state.firmware.size} 个文件 · ${formatByteSize(total)} · ${state.baudRate} bps"
+                    else -> "连接设备并添加至少一个固件后即可开始刷写。"
                 },
                 fontSize = 11.5.sp,
                 color = muted,

@@ -11,6 +11,7 @@ import android.os.Build
 import android.text.format.DateFormat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.espflashernext.app.esp.ChipInfo
 import com.espflashernext.app.esp.EspCancelledException
 import com.espflashernext.app.esp.EspChip
 import com.espflashernext.app.esp.EspException
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.IOException
+import java.util.Locale
 
 class FlashViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
@@ -233,8 +235,8 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun connect(info: UsbDeviceInfo) {
-        if (_uiState.value.isFlashing) {
-            addLog("刷写进行中，暂时不能切换设备", LogLevel.WARN)
+        if (_uiState.value.isBusy) {
+            addLog("操作进行中，暂时不能切换设备", LogLevel.WARN)
             return
         }
         if (!usbManager.hasPermission(info.device)) {
@@ -251,6 +253,7 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
                 selectedDevice = info,
                 status = ConnectionStatus.CONNECTING,
                 chip = null,
+                chipInfo = null,
                 error = null,
                 progress = null,
             )
@@ -322,7 +325,12 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun disconnect() {
-        if (_uiState.value.isFlashing) {
+        val state = _uiState.value
+        if (state.isErasing || state.isReadingChipInfo) {
+            addLog("操作进行中，暂时不能断开连接", LogLevel.WARN)
+            return
+        }
+        if (state.isFlashing) {
             addLog("正在取消刷写…", LogLevel.WARN)
         }
         connectionGeneration++
@@ -333,7 +341,11 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 status = ConnectionStatus.DISCONNECTED,
                 chip = null,
+                chipInfo = null,
                 isFlashing = false,
+                isReadingChipInfo = false,
+                isErasing = false,
+                eraseStage = null,
                 progress = null,
                 error = null,
             )
@@ -343,8 +355,8 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addFirmware(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        if (_uiState.value.isFlashing) {
-            addLog("刷写进行中，暂时不能添加固件", LogLevel.WARN)
+        if (_uiState.value.isBusy) {
+            addLog("操作进行中，暂时不能添加固件", LogLevel.WARN)
             return
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -371,14 +383,14 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun removeFirmware(id: String) {
-        if (_uiState.value.isFlashing) return
+        if (_uiState.value.isBusy) return
         _uiState.update { state ->
             state.copy(firmware = state.firmware.filterNot { it.id == id })
         }
     }
 
     fun updateOffset(id: String, offset: Long) {
-        if (_uiState.value.isFlashing) return
+        if (_uiState.value.isBusy) return
         _uiState.update { state ->
             state.copy(
                 firmware = state.firmware.map {
@@ -389,19 +401,19 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setBaudRate(baudRate: Int) {
-        if (_uiState.value.isFlashing) return
+        if (_uiState.value.isBusy) return
         _uiState.update { it.copy(baudRate = baudRate) }
         prefs.edit().putInt(KEY_FLASH_BAUD, baudRate).apply()
     }
 
     fun setVerify(enabled: Boolean) {
-        if (_uiState.value.isFlashing) return
+        if (_uiState.value.isBusy) return
         _uiState.update { it.copy(verify = enabled) }
         prefs.edit().putBoolean(KEY_VERIFY, enabled).apply()
     }
 
     fun setAutoReset(enabled: Boolean) {
-        if (_uiState.value.isFlashing) return
+        if (_uiState.value.isBusy) return
         _uiState.update { it.copy(autoReset = enabled) }
         prefs.edit().putBoolean(KEY_AUTO_RESET, enabled).apply()
     }
@@ -417,7 +429,7 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectDevice(info: UsbDeviceInfo) {
-        if (_uiState.value.isFlashing || _uiState.value.permissionPending) return
+        if (_uiState.value.isBusy || _uiState.value.permissionPending) return
         if (_uiState.value.selectedDevice?.id == info.id) return
         if (_uiState.value.isConnected || _uiState.value.status == ConnectionStatus.CONNECTING) {
             disconnect()
@@ -431,7 +443,7 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearFirmware() {
-        if (_uiState.value.isFlashing) return
+        if (_uiState.value.isBusy) return
         _uiState.update { it.copy(firmware = emptyList()) }
         addLog("已清空固件列表")
     }
@@ -439,8 +451,8 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
     fun selectTab(tab: AppTab) {
         val state = _uiState.value
         if (state.selectedTab == tab) return
-        if (tab == AppTab.MONITOR && state.isFlashing) {
-            addLog("刷写进行中，暂时不能打开串口助手", LogLevel.WARN)
+        if (tab == AppTab.MONITOR && state.isBusy) {
+            addLog("操作进行中，暂时不能打开串口助手", LogLevel.WARN)
             return
         }
         if (state.selectedTab == AppTab.MONITOR) {
@@ -470,8 +482,8 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         if (!state.monitor.visible) return
         if (state.monitor.isOpen || state.monitor.isOpening) return
-        if (state.isFlashing) {
-            updateMonitor { it.copy(error = "刷写进行中，不能打开串口助手") }
+        if (state.isBusy) {
+            updateMonitor { it.copy(error = "操作进行中，不能打开串口助手") }
             return
         }
 
@@ -752,6 +764,10 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
     fun startFlash() {
         val state = _uiState.value
         if (state.isFlashing) return
+        if (state.isErasing || state.isReadingChipInfo) {
+            _uiState.update { it.copy(error = "操作进行中，请稍候") }
+            return
+        }
         val activeFlasher = flasher
         if (activeFlasher == null || !state.isConnected) {
             _uiState.update { it.copy(error = "请先连接开发板") }
@@ -805,6 +821,7 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         status = ConnectionStatus.DISCONNECTED,
                         chip = null,
+                        chipInfo = null,
                     )
                 }
             } catch (e: EspCancelledException) {
@@ -815,6 +832,7 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         status = ConnectionStatus.DISCONNECTED,
                         chip = null,
+                        chipInfo = null,
                     )
                 }
             } catch (e: CancellationException) {
@@ -834,6 +852,7 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         status = ConnectionStatus.DISCONNECTED,
                         chip = null,
+                        chipInfo = null,
                     )
                 }
             }
@@ -847,7 +866,7 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun rebootDevice() {
-        if (_uiState.value.isFlashing) return
+        if (_uiState.value.isBusy) return
         val activeFlasher = flasher
         if (activeFlasher == null || !_uiState.value.isConnected) {
             _uiState.update { it.copy(error = "请先连接开发板") }
@@ -870,6 +889,106 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         status = ConnectionStatus.DISCONNECTED,
                         chip = null,
+                        chipInfo = null,
+                    )
+                }
+            }
+        }
+    }
+
+    fun readChipInfo() {
+        val state = _uiState.value
+        if (state.isBusy) return
+        if (!state.isConnected) {
+            _uiState.update { it.copy(error = "请先连接开发板") }
+            return
+        }
+        val activeFlasher = flasher
+        if (activeFlasher == null) {
+            _uiState.update { it.copy(error = "请先连接开发板") }
+            return
+        }
+        _uiState.update { it.copy(isReadingChipInfo = true, error = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val info: ChipInfo = activeFlasher.readChipInfo()
+                _uiState.update {
+                    it.copy(
+                        isReadingChipInfo = false,
+                        chipInfo = info,
+                        error = null,
+                    )
+                }
+                val details = buildList<String> {
+                    info.mac?.let { add("MAC $it") }
+                    info.flashSize?.let { add("Flash ${formatByteSize(it)}") }
+                    info.flashId?.let { add("Flash ID 0x%06X".format(Locale.US, it)) }
+                }
+                addLog(
+                    "芯片信息：${info.chipName}" +
+                        if (details.isNotEmpty()) " · ${details.joinToString(" · ")}" else "",
+                    LogLevel.SUCCESS,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val message = friendlyMessage(e)
+                addLog(message, LogLevel.ERROR)
+                _uiState.update {
+                    it.copy(isReadingChipInfo = false, error = message)
+                }
+            }
+        }
+    }
+
+    fun eraseChip() {
+        val state = _uiState.value
+        if (state.isBusy) return
+        if (!state.isConnected) {
+            _uiState.update { it.copy(error = "请先连接开发板") }
+            return
+        }
+        val activeFlasher = flasher
+        if (activeFlasher == null) {
+            _uiState.update { it.copy(error = "请先连接开发板") }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                isErasing = true,
+                eraseStage = "准备擦除…",
+                error = null,
+                progress = null,
+            )
+        }
+        addLog("开始擦除 Flash 芯片…")
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                activeFlasher.eraseChip { stage ->
+                    _uiState.update { it.copy(eraseStage = stage) }
+                }
+                addLog("Flash 擦除完成，设备仍处于下载模式", LogLevel.SUCCESS)
+                _uiState.update {
+                    it.copy(
+                        isErasing = false,
+                        eraseStage = null,
+                        error = null,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val message = friendlyMessage(e)
+                addLog(message, LogLevel.ERROR)
+                closeConnection()
+                _uiState.update {
+                    it.copy(
+                        isErasing = false,
+                        eraseStage = null,
+                        status = ConnectionStatus.DISCONNECTED,
+                        chip = null,
+                        chipInfo = null,
+                        error = message,
                     )
                 }
             }
@@ -892,7 +1011,11 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 status = ConnectionStatus.DISCONNECTED,
                 chip = null,
+                chipInfo = null,
                 isFlashing = false,
+                isReadingChipInfo = false,
+                isErasing = false,
+                eraseStage = null,
                 progress = null,
             )
         }

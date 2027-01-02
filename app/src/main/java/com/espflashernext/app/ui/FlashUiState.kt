@@ -1,5 +1,6 @@
 package com.espflashernext.app.ui
 
+import com.espflashernext.app.esp.ChipInfo
 import com.espflashernext.app.esp.FlashProgress
 import com.espflashernext.app.firmware.FirmwareFile
 import com.espflashernext.app.usb.UsbDeviceInfo
@@ -63,6 +64,10 @@ data class FlashUiState(
     val selectedDevice: UsbDeviceInfo? = null,
     val status: ConnectionStatus = ConnectionStatus.DISCONNECTED,
     val chip: ChipDetails? = null,
+    val chipInfo: ChipInfo? = null,
+    val isReadingChipInfo: Boolean = false,
+    val isErasing: Boolean = false,
+    val eraseStage: String? = null,
     val firmware: List<FirmwareFile> = emptyList(),
     val baudRate: Int = 460_800,
     val verify: Boolean = true,
@@ -78,5 +83,6 @@ data class FlashUiState(
     val keepScreenOn: Boolean = true,
 ) {
     val isConnected: Boolean get() = status == ConnectionStatus.CONNECTED
-    val canFlash: Boolean get() = isConnected && firmware.isNotEmpty() && !isFlashing
+    val isBusy: Boolean get() = isFlashing || isErasing || isReadingChipInfo
+    val canFlash: Boolean get() = isConnected && firmware.isNotEmpty() && !isBusy
 }

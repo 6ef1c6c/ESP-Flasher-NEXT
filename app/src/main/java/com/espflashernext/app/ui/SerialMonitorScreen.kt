@@ -223,7 +223,7 @@ private fun SerialConnectionCard(
                     text = if (hasPermission) "打开串口" else "授权并打开",
                     icon = AppIcon.TERMINAL,
                     onClick = viewModel::startMonitor,
-                    enabled = !state.isFlashing,
+                    enabled = !state.isBusy,
                     modifier = Modifier.fillMaxWidth(),
                     height = 44.dp,
                 )

@@ -58,7 +58,7 @@ fun EspFlasherScreen(viewModel: FlashViewModel) {
             controller.isAppearanceLightStatusBars = !darkTheme
             controller.isAppearanceLightNavigationBars = !darkTheme
         }
-        val keepScreenOn = state.isFlashing && state.keepScreenOn
+        val keepScreenOn = (state.isFlashing || state.isErasing) && state.keepScreenOn
         DisposableEffect(keepScreenOn) {
             val window = findActivity(view.context)?.window
             if (keepScreenOn) {

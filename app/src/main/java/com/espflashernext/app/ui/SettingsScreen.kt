@@ -52,7 +52,7 @@ fun SettingsTabContent(
                     title = "MD5 校验",
                     summary = "写入完成后由芯片计算并比对 Flash 的 MD5",
                     checked = state.verify,
-                    enabled = !state.isFlashing,
+                    enabled = !state.isBusy,
                     onCheckedChange = viewModel::setVerify,
                 )
                 InsetDivider()
@@ -60,7 +60,7 @@ fun SettingsTabContent(
                     title = "自动复位",
                     summary = "连接时通过 DTR/RTS 自动进入下载模式",
                     checked = state.autoReset,
-                    enabled = !state.isFlashing,
+                    enabled = !state.isBusy,
                     onCheckedChange = viewModel::setAutoReset,
                 )
             }

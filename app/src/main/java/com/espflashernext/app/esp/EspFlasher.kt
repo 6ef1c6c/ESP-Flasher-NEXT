@@ -14,6 +14,7 @@ class EspFlasher(
         const val ESP_FLASH_DATA = 0x03
         const val ESP_FLASH_END = 0x04
         const val ESP_SYNC = 0x08
+        const val ESP_WRITE_REG = 0x09
         const val ESP_READ_REG = 0x0A
         const val ESP_SPI_SET_PARAMS = 0x0B
         const val ESP_SPI_ATTACH = 0x0D
@@ -42,6 +43,9 @@ class EspFlasher(
 
     private val slip = SlipReader(transport)
 
+    @Volatile
+    private var spiAttached = false
+
     var chip: EspChip? = null
         private set
 
@@ -50,6 +54,7 @@ class EspFlasher(
     }
 
     fun close() {
+        spiAttached = false
         runCatching { transport.close() }
     }
 
@@ -184,12 +189,7 @@ class EspFlasher(
 
     private fun readMagic(): Long? {
         return try {
-            val response = command(
-                op = ESP_READ_REG,
-                data = le32(CHIP_DETECT_MAGIC_REG_ADDR.toInt()),
-                timeoutMs = 1_200,
-            )
-            response.value and 0xFFFFFFFFL
+            readRegister(CHIP_DETECT_MAGIC_REG_ADDR)
         } catch (e: EspCancelledException) {
             throw e
         } catch (_: EspException) {
@@ -197,24 +197,44 @@ class EspFlasher(
         }
     }
 
-    private fun configureFlash(images: List<FlashImage>) {
-        logger("配置 SPI Flash…")
+    private fun readRegister(address: Long): Long {
+        val response = command(
+            op = ESP_READ_REG,
+            data = le32(address.toInt()),
+            timeoutMs = 1_200,
+        )
+        return response.value and 0xFFFFFFFFL
+    }
+
+    private fun writeRegister(
+        address: Long,
+        value: Long,
+        mask: Long = 0xFFFFFFFFL,
+        delayUs: Long = 0L,
+    ) {
+        command(
+            op = ESP_WRITE_REG,
+            data = le32(address.toInt(), value.toInt(), mask.toInt(), delayUs.toInt()),
+            timeoutMs = DEFAULT_TIMEOUT_MS,
+        )
+    }
+
+    private fun ensureFlashAttached() {
+        if (spiAttached) return
         command(
             op = ESP_SPI_ATTACH,
             data = ByteArray(8),
             timeoutMs = DEFAULT_TIMEOUT_MS,
         )
+        spiAttached = true
+    }
 
-        val maxEnd = images.maxOf { it.offset + it.data.size }
-        val flashSize = maxOf(
-            4 * 1024 * 1024,
-            roundUp(maxEnd.toInt(), 1024 * 1024),
-        )
+    private fun setFlashParams(flashSize: Long) {
         command(
             op = ESP_SPI_SET_PARAMS,
             data = le32(
                 0,
-                flashSize,
+                flashSize.toInt(),
                 FLASH_BLOCK_SIZE,
                 FLASH_SECTOR_SIZE,
                 FLASH_PAGE_SIZE,
@@ -222,6 +242,170 @@ class EspFlasher(
             ),
             timeoutMs = DEFAULT_TIMEOUT_MS,
         )
+    }
+
+    private fun configureFlash(images: List<FlashImage>) {
+        logger("配置 SPI Flash…")
+        ensureFlashAttached()
+        val maxEnd = images.maxOf { it.offset + it.data.size }
+        val flashSize = maxOf(
+            4 * 1024 * 1024L,
+            roundUp(maxEnd.toInt(), 1024 * 1024).toLong(),
+        )
+        setFlashParams(flashSize)
+    }
+
+    /** Reads chip model, eFuse MAC and SPI flash identification over the ROM loader. */
+    fun readChipInfo(): ChipInfo {
+        val target = chip ?: throw EspException("设备尚未连接")
+        checkCancelled()
+        val mac = try {
+            readMacAddress(target)
+        } catch (e: EspCancelledException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        val flashId = try {
+            ensureFlashAttached()
+            readFlashId(target)
+        } catch (e: EspCancelledException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        return ChipInfo(
+            chipName = target.name,
+            chipId = target.chipId,
+            mac = mac,
+            flashId = flashId,
+            flashSize = flashId?.let { flashSizeFromId(it) },
+        )
+    }
+
+    /** Erases the entire SPI flash using the ROM loader; keeps the chip in download mode. */
+    fun eraseChip(onStage: (String) -> Unit = {}) {
+        val target = chip ?: throw EspException("设备尚未连接")
+        checkCancelled()
+        onStage("正在读取 Flash 信息…")
+        ensureFlashAttached()
+        val flashId = readFlashId(target)
+        val flashSize = flashSizeFromId(flashId)
+            ?: throw EspException("无法识别 Flash 容量（ID 0x%06X）".format(Locale.US, flashId))
+        logger(
+            "检测到 Flash：ID 0x%06X，容量 %d MB".format(
+                Locale.US,
+                flashId,
+                flashSize / (1024 * 1024),
+            ),
+        )
+        setFlashParams(flashSize)
+        checkCancelled()
+        onStage("正在擦除 ${flashSize / (1024 * 1024)} MB Flash…")
+        val blocks = ((flashSize + FLASH_WRITE_SIZE_ROM - 1) / FLASH_WRITE_SIZE_ROM).toInt()
+        flashBegin(flashSize, 0, blocks, FLASH_WRITE_SIZE_ROM)
+        checkCancelled()
+        try {
+            flashEnd(stayInBootloader = true)
+        } catch (e: EspCancelledException) {
+            throw e
+        } catch (e: Exception) {
+            logger("离开刷写模式未确认：${e.message ?: e.javaClass.simpleName}")
+        }
+        logger("Flash 已全部擦除")
+    }
+
+    private fun readMacAddress(target: EspChip): String {
+        val bytes = if (target.name == "ESP32") {
+            val word2 = readRegister(0x3FF5A008L)
+            val word1 = readRegister(0x3FF5A004L)
+            macFromWords(word2, word1)
+        } else {
+            val register = target.macEfuseReg
+                ?: throw EspException("当前芯片不支持读取 MAC 地址")
+            val mac0 = readRegister(register)
+            val mac1 = readRegister(register + 4)
+            macFromWords(mac1, mac0)
+        }
+        return bytes.joinToString(":") { "%02X".format(Locale.US, it.toInt() and 0xFF) }
+    }
+
+    private fun macFromWords(first: Long, second: Long): ByteArray = byteArrayOf(
+        ((first ushr 8) and 0xFF).toByte(),
+        (first and 0xFF).toByte(),
+        ((second ushr 24) and 0xFF).toByte(),
+        ((second ushr 16) and 0xFF).toByte(),
+        ((second ushr 8) and 0xFF).toByte(),
+        (second and 0xFF).toByte(),
+    )
+
+    private fun readFlashId(target: EspChip): Long {
+        val spi = target.spiConfig ?: throw EspException("当前芯片不支持读取 Flash ID")
+        val base = spi.base
+        val cmdReg = base
+        val usrReg = base + spi.usrOffs
+        val usr2Reg = base + spi.usr2Offs
+        val misoDlenReg = base + spi.misoDlenOffs
+        val w0Reg = base + spi.w0Offs
+        val oldUsr = readRegister(usrReg)
+        val oldUsr2 = readRegister(usr2Reg)
+        try {
+            // SPI_USR_COMMAND | SPI_USR_MISO, 24-bit reply, RDID (0x9F)
+            writeRegister(misoDlenReg, 23L)
+            writeRegister(usrReg, (1L shl 31) or (1L shl 28))
+            writeRegister(usr2Reg, (7L shl 28) or 0x9FL)
+            writeRegister(w0Reg, 0L)
+            writeRegister(cmdReg, 1L shl 18)
+            var done = false
+            var trials = 10
+            while (trials-- > 0) {
+                if ((readRegister(cmdReg) and (1L shl 18)) == 0L) {
+                    done = true
+                    break
+                }
+            }
+            if (!done) throw EspException("读取 Flash ID 超时")
+            return readRegister(w0Reg) and 0xFFFFFFL
+        } finally {
+            runCatching { writeRegister(usrReg, oldUsr) }
+            runCatching { writeRegister(usr2Reg, oldUsr2) }
+        }
+    }
+
+    private fun flashSizeFromId(flashId: Long): Long? {
+        val vendor = (flashId and 0xFF).toInt()
+        val sizeId = if (vendor == 0x1F) {
+            ((flashId ushr 8) and 0x1F).toInt()
+        } else {
+            ((flashId ushr 16) and 0xFF).toInt()
+        }
+        val kilobytes = if (vendor == 0x1F) {
+            when (sizeId) {
+                0x04 -> 512
+                0x05 -> 1024
+                0x06 -> 2048
+                0x07 -> 4096
+                0x08 -> 8192
+                0x09 -> 16384
+                else -> null
+            }
+        } else {
+            when (sizeId) {
+                0x12, 0x32 -> 256
+                0x13, 0x33 -> 512
+                0x14, 0x34 -> 1024
+                0x15, 0x35 -> 2048
+                0x16, 0x36 -> 4096
+                0x17, 0x37 -> 8192
+                0x18, 0x38 -> 16384
+                0x19, 0x39 -> 32768
+                0x1A, 0x3A, 0x20 -> 65536
+                0x1B, 0x21 -> 131072
+                0x1C, 0x22 -> 262144
+                else -> null
+            }
+        }
+        return kilobytes?.toLong()?.times(1024L)
     }
 
     private fun writeImage(
