@@ -256,6 +256,8 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
                 chipInfo = null,
                 error = null,
                 progress = null,
+                isRamLoading = false,
+                ramProgress = null,
             )
         }
         if (!_uiState.value.autoReset) {
@@ -326,7 +328,7 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
 
     fun disconnect() {
         val state = _uiState.value
-        if (state.isErasing || state.isReadingChipInfo) {
+        if (state.isErasing || state.isReadingChipInfo || state.isRamLoading) {
             addLog("操作进行中，暂时不能断开连接", LogLevel.WARN)
             return
         }
@@ -346,6 +348,8 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
                 isReadingChipInfo = false,
                 isErasing = false,
                 eraseStage = null,
+                isRamLoading = false,
+                ramProgress = null,
                 progress = null,
                 error = null,
             )
@@ -764,7 +768,7 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
     fun startFlash() {
         val state = _uiState.value
         if (state.isFlashing) return
-        if (state.isErasing || state.isReadingChipInfo) {
+        if (state.isErasing || state.isReadingChipInfo || state.isRamLoading) {
             _uiState.update { it.copy(error = "操作进行中，请稍候") }
             return
         }
@@ -995,6 +999,104 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun loadRam() {
+        val state = _uiState.value
+        if (state.isBusy) return
+        if (!state.isConnected) {
+            _uiState.update { it.copy(error = "请先连接开发板") }
+            return
+        }
+        val activeFlasher = flasher
+        if (activeFlasher == null) {
+            _uiState.update { it.copy(error = "请先连接开发板") }
+            return
+        }
+        if (state.firmware.isEmpty()) {
+            _uiState.update { it.copy(error = "请先添加一个可执行镜像") }
+            return
+        }
+        if (state.firmware.size > 1) {
+            _uiState.update { it.copy(error = "临时加载仅支持单个镜像文件，请移除多余固件") }
+            return
+        }
+        val image = state.firmware.first()
+        val total = image.size.toLong()
+        _uiState.update {
+            it.copy(
+                isRamLoading = true,
+                ramProgress = FlashProgress("准备加载到内存", 0, total, 0f),
+                error = null,
+            )
+        }
+        addLog("开始临时加载 ${image.name} 到内存运行（${formatByteSize(total)}）…")
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                activeFlasher.loadRam(image.data) { progress ->
+                    _uiState.update { it.copy(ramProgress = progress) }
+                }
+                addLog("已加载到内存并开始运行：${image.name}", LogLevel.SUCCESS)
+                _uiState.update {
+                    it.copy(
+                        isRamLoading = false,
+                        ramProgress = null,
+                        error = null,
+                    )
+                }
+                closeConnection()
+                _uiState.update {
+                    it.copy(
+                        status = ConnectionStatus.DISCONNECTED,
+                        chip = null,
+                        chipInfo = null,
+                    )
+                }
+            } catch (e: EspCancelledException) {
+                addLog("内存加载已取消", LogLevel.WARN)
+                _uiState.update {
+                    it.copy(
+                        isRamLoading = false,
+                        ramProgress = null,
+                    )
+                }
+                closeConnection()
+                _uiState.update {
+                    it.copy(
+                        status = ConnectionStatus.DISCONNECTED,
+                        chip = null,
+                        chipInfo = null,
+                    )
+                }
+            } catch (e: CancellationException) {
+                closeConnection()
+                throw e
+            } catch (e: Exception) {
+                val message = friendlyMessage(e)
+                addLog(message, LogLevel.ERROR)
+                _uiState.update {
+                    it.copy(
+                        isRamLoading = false,
+                        ramProgress = null,
+                        error = message,
+                    )
+                }
+                closeConnection()
+                _uiState.update {
+                    it.copy(
+                        status = ConnectionStatus.DISCONNECTED,
+                        chip = null,
+                        chipInfo = null,
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelRamLoad() {
+        if (!_uiState.value.isRamLoading) return
+        flasher?.cancel()
+        addLog("正在取消内存加载，请稍候…", LogLevel.WARN)
+    }
+
     fun clearLogs() {
         _uiState.update { it.copy(logs = emptyList()) }
     }
@@ -1016,6 +1118,8 @@ class FlashViewModel(application: Application) : AndroidViewModel(application) {
                 isReadingChipInfo = false,
                 isErasing = false,
                 eraseStage = null,
+                isRamLoading = false,
+                ramProgress = null,
                 progress = null,
             )
         }

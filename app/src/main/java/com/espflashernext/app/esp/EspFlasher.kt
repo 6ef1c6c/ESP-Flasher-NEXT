@@ -13,6 +13,9 @@ class EspFlasher(
         const val ESP_FLASH_BEGIN = 0x02
         const val ESP_FLASH_DATA = 0x03
         const val ESP_FLASH_END = 0x04
+        const val ESP_MEM_BEGIN = 0x05
+        const val ESP_MEM_END = 0x06
+        const val ESP_MEM_DATA = 0x07
         const val ESP_SYNC = 0x08
         const val ESP_WRITE_REG = 0x09
         const val ESP_READ_REG = 0x0A
@@ -32,6 +35,8 @@ class EspFlasher(
         const val MD5_TIMEOUT_PER_MB_MS = 8_000
 
         const val FLASH_WRITE_SIZE_ROM = 0x400
+        const val ESP_RAM_BLOCK = 0x1800
+        const val USB_OTG_BLOCK_SIZE = 0x800
         const val FLASH_SECTOR_SIZE = 0x1000
         const val FLASH_BLOCK_SIZE = 0x10000
         const val FLASH_PAGE_SIZE = 0x100
@@ -313,6 +318,158 @@ class EspFlasher(
             logger("离开刷写模式未确认：${e.message ?: e.javaClass.simpleName}")
         }
         logger("Flash 已全部擦除")
+    }
+
+    /**
+     * Loads the segments of a standard ESP application image into RAM and jumps to its entrypoint.
+     * Nothing is written to flash. The image must be linked to run from RAM.
+     */
+    fun loadRam(imageData: ByteArray, onProgress: (FlashProgress) -> Unit = {}) {
+        val target = chip ?: throw EspException("设备尚未连接")
+        val image = parseRamImage(imageData)
+        if (image.chipId != target.chipId) {
+            logger(
+                "警告：镜像芯片 ID ${image.chipId} 与当前芯片 ${target.chipId} 不一致，仍尝试加载",
+            )
+        }
+        val blockSize = if (transport.isUsbJtag || transport.usbVendorId == 0x303A) {
+            USB_OTG_BLOCK_SIZE
+        } else {
+            ESP_RAM_BLOCK
+        }
+        val total = image.segments.sumOf { it.data.size.toLong() }
+        var written = 0L
+        onProgress(FlashProgress("准备加载到内存", 0, total, 0f))
+        for ((segmentIndex, segment) in image.segments.withIndex()) {
+            checkCancelled()
+            val size = segment.data.size
+            val blocks = (size + blockSize - 1) / blockSize
+            memBegin(size, blocks, blockSize, segment.address)
+            var offset = 0
+            var sequence = 0
+            while (offset < size) {
+                checkCancelled()
+                val end = minOf(offset + blockSize, size)
+                val chunk = segment.data.copyOfRange(offset, end)
+                memBlock(chunk, sequence)
+                val blockNumber = sequence + 1
+                val blockAddress = segment.address + offset
+                written += chunk.size
+                offset = end
+                sequence++
+                onProgress(
+                    FlashProgress(
+                        stage = "加载到内存 · 段 ${segmentIndex + 1}/${image.segments.size}",
+                        currentBytes = written,
+                        totalBytes = total,
+                        percent = ratio(written, total),
+                        detail = "0x%08X · 块 %d/%d".format(
+                            Locale.US,
+                            blockAddress,
+                            blockNumber,
+                            blocks,
+                        ),
+                    ),
+                )
+            }
+        }
+        checkCancelled()
+        onProgress(FlashProgress("正在跳转执行", total, total, 1f))
+        memFinish(image.entrypoint)
+        logger("已加载到内存，入口 0x%08X".format(Locale.US, image.entrypoint))
+    }
+
+    private data class RamSegment(val address: Long, val data: ByteArray)
+
+    private data class RamImage(
+        val segments: List<RamSegment>,
+        val entrypoint: Long,
+        val chipId: Int,
+    )
+
+    private fun parseRamImage(data: ByteArray): RamImage {
+        if (data.size < 24) throw EspException("镜像文件过短，无法解析")
+        if ((data[0].toInt() and 0xFF) != 0xE9) {
+            throw EspException("不是有效的 ESP 固件镜像（缺少 0xE9 文件头）")
+        }
+        val segmentCount = data[1].toInt() and 0xFF
+        if (segmentCount <= 0 || segmentCount > 16) {
+            throw EspException("镜像段数量无效：$segmentCount")
+        }
+        val entrypoint = readLe32(data, 4)
+        if (entrypoint == 0L) throw EspException("镜像缺少入口地址")
+        val chipId = readLe16(data, 12)
+        var position = 24
+        val segments = mutableListOf<RamSegment>()
+        repeat(segmentCount) {
+            if (position + 8 > data.size) throw EspException("镜像段头不完整")
+            val address = readLe32(data, position)
+            val sizeLong = readLe32(data, position + 4)
+            position += 8
+            if (sizeLong <= 0L || sizeLong > MAX_IMAGE_END) {
+                throw EspException("镜像段大小无效：$sizeLong")
+            }
+            val size = sizeLong.toInt()
+            if (position + size > data.size) throw EspException("镜像段数据超出文件范围")
+            val raw = data.copyOfRange(position, position + size)
+            position += size
+            val padded = if (raw.size % 4 == 0) {
+                raw
+            } else {
+                raw.copyOf(raw.size + (4 - raw.size % 4))
+            }
+            segments += RamSegment(address, padded)
+        }
+        return RamImage(segments, entrypoint, chipId)
+    }
+
+    private fun memBegin(size: Int, blocks: Int, blockSize: Int, offset: Long) {
+        command(
+            op = ESP_MEM_BEGIN,
+            data = le32(size, blocks, blockSize, offset.toInt()),
+            timeoutMs = DEFAULT_TIMEOUT_MS,
+        )
+    }
+
+    private fun memBlock(data: ByteArray, sequence: Int) {
+        val payload = le32(data.size, sequence, 0, 0) + data
+        var lastError: EspException? = null
+        repeat(3) { attempt ->
+            checkCancelled()
+            try {
+                command(
+                    op = ESP_MEM_DATA,
+                    data = payload,
+                    checksum = checksum(data),
+                    timeoutMs = 5_000,
+                )
+                return
+            } catch (e: EspCancelledException) {
+                throw e
+            } catch (e: EspException) {
+                lastError = e
+                if (attempt < 2) {
+                    logger("内存块 ${sequence + 1} 写入失败，重试…")
+                    slip.reset()
+                    sleep(40)
+                }
+            }
+        }
+        throw lastError ?: EspException("写入内存块 $sequence 失败")
+    }
+
+    private fun memFinish(entrypoint: Long) {
+        try {
+            command(
+                op = ESP_MEM_END,
+                data = le32(if (entrypoint == 0L) 1 else 0, entrypoint.toInt()),
+                timeoutMs = 300,
+            )
+        } catch (e: EspCancelledException) {
+            throw e
+        } catch (_: EspException) {
+            // The executed code may reset the UART before a response can be sent.
+        }
     }
 
     private fun readMacAddress(target: EspChip): String {

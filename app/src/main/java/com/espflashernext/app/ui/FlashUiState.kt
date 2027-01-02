@@ -74,6 +74,8 @@ data class FlashUiState(
     val autoReset: Boolean = true,
     val isFlashing: Boolean = false,
     val progress: FlashProgress? = null,
+    val isRamLoading: Boolean = false,
+    val ramProgress: FlashProgress? = null,
     val logs: List<LogEntry> = emptyList(),
     val error: String? = null,
     val permissionPending: Boolean = false,
@@ -83,6 +85,7 @@ data class FlashUiState(
     val keepScreenOn: Boolean = true,
 ) {
     val isConnected: Boolean get() = status == ConnectionStatus.CONNECTED
-    val isBusy: Boolean get() = isFlashing || isErasing || isReadingChipInfo
+    val isBusy: Boolean get() = isFlashing || isErasing || isReadingChipInfo || isRamLoading
     val canFlash: Boolean get() = isConnected && firmware.isNotEmpty() && !isBusy
+    val canRamLoad: Boolean get() = isConnected && firmware.size == 1 && !isBusy
 }

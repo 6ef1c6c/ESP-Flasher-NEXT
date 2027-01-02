@@ -865,101 +865,184 @@ private fun FlashOptionsSection(state: FlashUiState, viewModel: FlashViewModel) 
 private fun FlashActionSection(state: FlashUiState, viewModel: FlashViewModel) {
     val scheme = MiuixTheme.colorScheme
     val muted = scheme.onSurfaceVariantSummary
-    if (state.isFlashing) {
-        val progress = state.progress
-        val percent = (progress?.percent ?: 0f).coerceIn(0f, 1f)
-        AppCard(padding = PaddingValues(18.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconBadge(
-                    icon = AppIcon.BOLT,
-                    tint = AppColors.Cyan,
-                    size = 44.dp,
-                    iconSize = 22.dp,
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "正在刷写",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
+    when {
+        state.isFlashing -> {
+            val progress = state.progress
+            val percent = (progress?.percent ?: 0f).coerceIn(0f, 1f)
+            AppCard(padding = PaddingValues(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconBadge(
+                        icon = AppIcon.BOLT,
+                        tint = AppColors.Cyan,
+                        size = 44.dp,
+                        iconSize = 22.dp,
                     )
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "正在刷写",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = progress?.stage ?: "准备中…",
+                            fontSize = 11.5.sp,
+                            color = muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = progress?.stage ?: "准备中…",
-                        fontSize = 11.5.sp,
-                        color = muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = "${(percent * 100).toInt()}%",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        color = scheme.primary,
                     )
                 }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.height(14.dp))
+                LinearProgressIndicator(
+                    progress = progress?.percent,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "${(percent * 100).toInt()}%",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    color = scheme.primary,
+                    text = progress?.detail?.takeIf { it.isNotEmpty() } ?: "保持连接，勿断开电源",
+                    fontSize = 11.sp,
+                    color = muted,
+                )
+                Spacer(Modifier.height(14.dp))
+                SoftButton(
+                    text = "取消刷写",
+                    icon = AppIcon.STOP,
+                    onClick = viewModel::cancelFlash,
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 44.dp,
+                    containerColor = AppColors.Rose.copy(alpha = 0.12f),
+                    contentColor = AppColors.Rose,
                 )
             }
-            Spacer(Modifier.height(14.dp))
-            LinearProgressIndicator(
-                progress = progress?.percent,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = progress?.detail?.takeIf { it.isNotEmpty() } ?: "保持连接，勿断开电源",
-                fontSize = 11.sp,
-                color = muted,
-            )
-            Spacer(Modifier.height(14.dp))
-            SoftButton(
-                text = "取消刷写",
-                icon = AppIcon.STOP,
-                onClick = viewModel::cancelFlash,
-                modifier = Modifier.fillMaxWidth(),
-                height = 44.dp,
-                containerColor = AppColors.Rose.copy(alpha = 0.12f),
-                contentColor = AppColors.Rose,
-            )
         }
-    } else {
-        val total = state.firmware.sumOf { it.size.toLong() }
-        AppCard(padding = PaddingValues(18.dp)) {
-            PrimaryButton(
-                text = when {
-                    state.isErasing -> "正在擦除芯片…"
-                    state.isReadingChipInfo -> "正在读取芯片信息…"
-                    state.firmware.isEmpty() && !state.isConnected -> "连接设备并添加固件"
-                    state.firmware.isEmpty() -> "请先添加固件"
-                    !state.isConnected -> "请先连接设备"
-                    else -> "开始刷写"
-                },
-                icon = AppIcon.BOLT,
-                onClick = viewModel::startFlash,
-                enabled = state.canFlash,
-                modifier = Modifier.fillMaxWidth(),
-                height = 56.dp,
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = when {
-                    state.isErasing -> "请等待 Flash 擦除完成，期间不要断开设备。"
-                    state.isReadingChipInfo -> "正在读取芯片信息，请稍候。"
-                    state.canFlash ->
-                        "将写入 ${state.firmware.size} 个文件 · ${formatByteSize(total)} · ${state.baudRate} bps"
-                    else -> "连接设备并添加至少一个固件后即可开始刷写。"
-                },
-                fontSize = 11.5.sp,
-                color = muted,
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center,
-                lineHeight = 16.sp,
-            )
+
+        state.isRamLoading -> {
+            val progress = state.ramProgress
+            val percent = (progress?.percent ?: 0f).coerceIn(0f, 1f)
+            AppCard(padding = PaddingValues(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconBadge(
+                        icon = AppIcon.PLAY,
+                        tint = AppColors.Cyan,
+                        size = 44.dp,
+                        iconSize = 22.dp,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "正在加载到内存",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = progress?.stage ?: "准备中…",
+                            fontSize = 11.5.sp,
+                            color = muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "${(percent * 100).toInt()}%",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        color = scheme.primary,
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                LinearProgressIndicator(
+                    progress = progress?.percent,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = progress?.detail?.takeIf { it.isNotEmpty() }
+                        ?: "镜像正在加载到内存，不会写入 Flash",
+                    fontSize = 11.sp,
+                    color = muted,
+                )
+                Spacer(Modifier.height(14.dp))
+                SoftButton(
+                    text = "取消加载",
+                    icon = AppIcon.STOP,
+                    onClick = viewModel::cancelRamLoad,
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 44.dp,
+                    containerColor = AppColors.Rose.copy(alpha = 0.12f),
+                    contentColor = AppColors.Rose,
+                )
+            }
+        }
+
+        else -> {
+            val total = state.firmware.sumOf { it.size.toLong() }
+            AppCard(padding = PaddingValues(18.dp)) {
+                PrimaryButton(
+                    text = when {
+                        state.isErasing -> "正在擦除芯片…"
+                        state.isReadingChipInfo -> "正在读取芯片信息…"
+                        state.firmware.isEmpty() && !state.isConnected -> "连接设备并添加固件"
+                        state.firmware.isEmpty() -> "请先添加固件"
+                        !state.isConnected -> "请先连接设备"
+                        else -> "开始刷写"
+                    },
+                    icon = AppIcon.BOLT,
+                    onClick = viewModel::startFlash,
+                    enabled = state.canFlash,
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 56.dp,
+                )
+                Spacer(Modifier.height(10.dp))
+                SoftButton(
+                    text = "临时加载到内存运行",
+                    icon = AppIcon.PLAY,
+                    onClick = viewModel::loadRam,
+                    enabled = state.canRamLoad,
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 46.dp,
+                    containerColor = scheme.primary.copy(alpha = 0.09f),
+                    contentColor = scheme.primary,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = when {
+                        state.isErasing -> "请等待 Flash 擦除完成，期间不要断开设备。"
+                        state.isReadingChipInfo -> "正在读取芯片信息，请稍候。"
+                        state.firmware.size > 1 -> "临时加载仅支持单个可执行镜像；刷写不受影响。"
+                        state.canFlash ->
+                            "将写入 ${state.firmware.size} 个文件 · ${formatByteSize(total)} · ${state.baudRate} bps；临时加载不会写入 Flash。"
+                        else -> "连接设备并添加一个固件后可刷写；临时加载需仅保留一个镜像。"
+                    },
+                    fontSize = 11.5.sp,
+                    color = muted,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                    lineHeight = 16.sp,
+                )
+            }
         }
     }
 }

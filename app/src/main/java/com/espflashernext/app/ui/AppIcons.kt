@@ -22,6 +22,7 @@ import kotlin.math.sin
 /** Hand-drawn line icons so the UI stays lightweight and visually consistent. */
 enum class AppIcon {
     BOLT,
+    PLAY,
     TERMINAL,
     SLIDERS,
     INFO,
@@ -101,6 +102,8 @@ private fun DrawScope.drawIcon(icon: AppIcon, tint: Color, u: Float, stroke: Str
             13.2f to 2.4f, 4.6f to 13.6f, 11.0f to 13.6f,
             10.4f to 21.6f, 19.4f to 10.4f, 13.0f to 10.4f,
         )
+
+        AppIcon.PLAY -> filled(8f to 5f, 19f to 12f, 8f to 19f)
 
         AppIcon.TERMINAL -> {
             roundRect(3f, 4.5f, 21f, 19.5f, 4f)
